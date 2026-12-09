@@ -1,169 +1,116 @@
-# SpektraLab
+# SpektraLab Linux (`spektralab-linux`)
 
-**English** · [简体中文](README.zh-CN.md) · [spektralab.app](https://spektralab.app)
+An **unofficial** Linux Qt 6 / Vulkan desktop port of [SpektraLab](https://github.com/JamesQiu2005/SpektraLab) (`JamesQiu2005/SpektraLab`), a physically modelled spectral film and darkroom print simulator derived from [spektrafilm](https://github.com/andreavolpato/spektrafilm) by Andrea Volpato (GPL-3.0-or-later).
 
-A film-emulation darkroom for the Mac. Open a RAW, pick a film and a paper, and get a physically
-modelled print: light traced through the film's dye layers and the paper's, with grain, halation,
-DIR couplers and the enlarger's filter pack, at full resolution in about a second.
+Open a camera RAW file, pick a film stock and photographic paper, and render a physically traced print—through 81 wavelengths, film dye layers, paper curves, grain, halation, glare, DIR couplers, and enlarger filtration—natively on Linux using the C++20/Vulkan engine and a Qt Quick (`SpektraLabQt`) interface.
 
-**The SpektraLab engine is a C++/Metal implementation derived from
-[spektrafilm](https://github.com/andreavolpato/spektrafilm) by Andrea Volpato (GPL-3.0-or-later).**
-The film simulation, its 28 measured film and paper profiles and the print and scan model are
-spektrafilm's; SpektraLab is the engine's implementation on Metal and the Mac app built around it.
+![SpektraLab 2's Develop page (upstream macOS reference): Kodak Portra 400 printed on Kodak Portra Endura](screenshots/Screenshot_v2.png)
 
-![SpektraLab 2's Develop page: an elk on Kodak Portra 400, printed on Kodak Portra Endura](screenshots/Screenshot_v2.png)
-
-## What it does
-
-- **Spectral, not a LUT.** Light is traced through 81 wavelengths, the film's dye layers and the
-  paper's, the way a darkroom does it. Colour negative, slide, cine negative and print film, colour
-  and black-and-white papers.
-- **Physical units.** Tell it the negative is 135 or 120 and grain, halation and coupler diffusion
-  scale with the frame in micrometres.
-- **Develop and Edit.** Develop is the darkroom: the film and the paper; the decode (film
-  exposure, white balance, and a curve on the scene before it reaches the film); the format; and
-  the effects (grain, halation, scatter, glare, couplers). Edit works on the finished print:
-  brightness, contrast, tone, curves, HSL, channels, colour wheels, vibrance, saturation,
-  temperature and vignette.
-- **The film itself.** Film Edge prints the frame on its own strip (rebate, perforations, each
-  stock's edge print and frame numbers) in 135, half frame, XPan, 645 to 6×9, 6×12 and 6×17. Date
-  Back exposes a date onto the negative.
-- **Half-frame pairs.** Two frames on one frame's worth of 135, each with its own exposure, white
-  balance and print.
-- **A library.** SpektraLab catalogs and sessions, with albums, variants, ratings and colour tags;
-  an import page fed by Finder or by pictures dragged onto the window; settings copied from one
-  picture and pasted onto many.
-- **Capture One catalogs and sessions, read-only.** SpektraLab reads a Capture One catalog through a
-  snapshot copy and a session as its folders, and never writes to either: no rating, no edit, no
-  file goes back. Edits stay SpektraLab's. There is no Lightroom catalog support.
-- **The Light Table.** Developed frames lie on a light pad at their true size, measured in
-  millimetres, to be moved and turned.
-- **Export.** JPEG, HEIF and PNG at 8 bits, TIFF at 16, in sRGB, Adobe RGB, Display P3 or ProPhoto
-  RGB, with saved recipes. A batch develops each picture again from its original, one at a time.
-- **English, 简体中文, 繁體中文 and 日本語.**
-
-| RAW decode ⟷ film and paper | grain at 1:1 |
+| RAW decode ⟷ film and paper (upstream) | grain at 1:1 (upstream) |
 |---|---|
 | ![Before and after](screenshots/natural_halation.png) | ![Grain at 1:1](screenshots/physically_accurate_grain.png) |
 
-## Build
+## Features (Linux Qt Build)
 
-macOS 14 or later on Apple silicon (the app runs on macOS 14 or later from 2.4.2), and **Xcode 27 or later** with its Metal toolchain. Xcode 26
-cannot type-check parts of the app. Since Xcode 26 the Metal compiler is a separate component:
-`xcodebuild -downloadComponent MetalToolchain`. The app is a Mac Catalyst app.
+- **Native C++/Vulkan Engine + Qt 6 Quick UI (`SpektraLabQt`)**: Links directly against `spk_desktop_host` and `spektralab_engine` via `volk` (`libvulkan.so.1`) with no Python, Node.js, browser, or render subprocess required at runtime.
+- **Spectral Film & Paper Simulation**: Light traced across 81 wavelengths (colour negative, slide, cine negative/print, and colour/B&W papers) with physical-unit grain, halation, scatter, glare, DIR couplers, and enlarger filter pack controls.
+- **Direct Slide Scanning**: Automatically scans slide/positive stocks (e.g., Provia 100F, Velvia 100, Ektachrome 100, Kodachrome 64) directly without paper controls, restoring paper settings when switching back to negative stocks.
+- **Native RAW Decoding**: Built-in static **LibRaw 0.22.2** decoding with per-photo exposure/decode mode (`compatible16` / `headroom`) and white-balance controls.
+- **Multi-Photo Workflow**: Multi-file RAW import and drag-and-drop, filmstrip with active-frame rendering and coalesced background preview updates, per-photo undo/redo (up to 64 steps), settings copy/sync across selected photos, and an isolated persistent edit store.
+- **Non-Destructive Post-Render Geometry**: Free and aspect-ratio crop (`1:1`, `3:2`, `4:3`, `16:9`), 90° rotations, horizontal/vertical flips, and `-45°` to `+45°` straightening applied consistently to preview and export.
+- **Single & Batch Export**: Native POSIX **16-bit RGB TIFF** writer (with embedded bundled `sRGB.icc`), **8/16-bit PNG**, and **8-bit JPEG** (with configurable quality and optional max long-edge downsize) using atomic no-overwrite file publication.
 
-```bash
-app/SpektraLab/tools/build_engine_mac.sh      # the SpektraLab engine for Mac Catalyst, its kernels and resources
-cd app/SpektraLab
-python3 gen_project.py                        # writes SpektraLab.xcodeproj from the source tree
-xcodebuild -project SpektraLab.xcodeproj -scheme SpektraLab -configuration Debug \
-    -destination 'platform=macOS,variant=Mac Catalyst' \
-    -derivedDataPath build/DerivedData build
-open build/DerivedData/Build/Products/Debug-maccatalyst/SpektraLab.app
-```
+## Requirements
 
-- `build_engine_mac.sh` compiles `engine/` (C++20, `-O2`, the Metal kernels with safe math for
-  macOS 14) into `build/engine-macosx/libspektralab_engine.a` and lays the baked constants, the
-  profiles and `spektralab.metallib` into `build/engine-macosx/EngineResources/`, which the app
-  copies into its bundle. Run it again after any change under `engine/`.
-- `gen_project.py` generates the project from the files on disk: run it again after adding or
-  removing a source file. Nothing else needs Python, and nothing needs Python at run time.
-- If Xcode suddenly cannot find `metal`, clean the build folder (⇧⌘K): the Metal toolchain's path
-  changed under a cached build.
+- **OS / Architecture**: Linux `x86_64`
+- **Runtime**: A working Vulkan driver (`libvulkan.so.1`) and Qt 6 runtime libraries
+- **Build tools**:
+  - Qt 6.8 or later (`Core`, `Gui`, `Qml`, `Quick`, `QuickControls2`, plus `QtQuick.Dialogs` at runtime)
+  - C++20 compiler (GCC or Clang)
+  - `glslangValidator` (SPIR-V shader compilation)
+  - `curl`, `tar`, `unzip`, `python3` (for dependency verification and tests only)
+  - CMake `3.22–3.31` and Ninja (if system CMake is `>= 4.0` or missing, `./build-linux-qt.sh` automatically downloads pinned CMake `3.31.6` into `build/deps/`)
 
-The library helper `spklib-host` is in this repository as a prebuilt, checksummed binary
-(`vendor/spklib/macos/`), and the build copies it into the app. To build it from source too, see
-[`API-SPEC-library-helper.md`](API-SPEC-library-helper.md) §7.
-
-## Test
+## Build & Run from Source
 
 ```bash
-cd app/SpektraLab
-tools/selftest.sh                   # the model and page self-tests, compiled with swiftc
-python3 tools/localization_check.py # every sentence in four languages
+# Fetch and checksum-verify pinned build deps (LibRaw 0.22.2, Vulkan-Headers),
+# configure, and compile SpektraLabQt into build/linux-qt/app/
+./build-linux-qt.sh
+
+# Optionally build and run the CTest suite:
+./build-linux-qt.sh --test
+
+# Useful flags:
+#   --no-deps   Skip engine/setup-deps.sh once build/deps is populated
+#   --fresh     Remove build/linux-qt before reconfiguring
 ```
 
-The engine's parity harnesses (`engine/tests/parity_*.py`) compare it with spektrafilm's Python
-reference and need a checkout of spektrafilm on `PYTHONPATH`;
-[`docs/agents/BUILD-AND-TEST.md`](docs/agents/BUILD-AND-TEST.md) says how.
+Run the compiled application:
 
-## Layout
+```bash
+./build/linux-qt/app/SpektraLabQt
+```
 
-| | |
+By default, `SpektraLabQt` looks for `resources/` beside the executable (or `../share/spektralab/resources` when packaged in an AppDir/AppImage).
+
+## Build an AppImage
+
+After building `SpektraLabQt` with `./build-linux-qt.sh`, package a portable `x86_64` AppImage:
+
+```bash
+./packaging/linux/build-appimage.sh
+```
+
+This creates `build/appimage/SpektraLab-Linux-<version>-x86_64.AppImage` and its `.sha256` checksum using `linuxdeploy` and `linuxdeploy-plugin-qt` (downloaded and cached under `build/deps/linuxdeploy/`).
+
+Run the AppImage:
+
+```bash
+./build/appimage/SpektraLab-Linux-*-x86_64.AppImage
+
+# If FUSE 2 is not installed on your distribution:
+APPIMAGE_EXTRACT_AND_RUN=1 ./build/appimage/SpektraLab-Linux-*-x86_64.AppImage
+```
+
+## GitHub Actions CI & Releases
+
+[`.github/workflows/linux-qt-appimage.yml`](.github/workflows/linux-qt-appimage.yml) runs on `ubuntu-24.04` for pushes/PRs to `main`, `v*` tags, and manual `workflow_dispatch`:
+
+1. Provisions Qt `6.8.3`, `glslang-tools`, and Mesa lavapipe (`mesa-vulkan-drivers`).
+2. Builds `SpektraLabQt` and runs CTest (`./build-linux-qt.sh --test`).
+3. Validates `packaging/linux/spektralab-linux.desktop` and packages the `x86_64` AppImage.
+4. Runs CLI (`--help`) and offscreen QML startup smoke tests against the AppImage.
+5. Uploads `spektralab-linux-qt-x86_64-appimage` (`.AppImage` + `.sha256`) as a workflow artifact, and publishes them to a GitHub Release on `v*` tags.
+
+## Repository Layout
+
+| Path | Description |
 |---|---|
-| `app/SpektraLab/` | the Mac app: SwiftUI, UIKit and Metal under Mac Catalyst |
-| `engine/` | the SpektraLab engine: C++20, its Metal kernels and its C ABI (`spk_*`) |
-| `engine/resources/` | baked constants, spektrafilm's 28 film and paper profiles, print LUTs |
-| `engine/resources_product/` | SpektraLab's own black-and-white films and paper, and CineStill 800T |
-| `vendor/spklib/` | the library helper, prebuilt from spklib |
-| `ARCHITECTURE.md` | how the engine fits together |
-| `AGENTS.md` | conventions and the traps that cost real time |
+| [`windows_UI/`](windows_UI/) | Cross-platform Qt 6 Quick/QML frontend (`SpektraLabQt`) and Qt tests |
+| [`engine/`](engine/) | C++20 spectral engine, Vulkan compute shaders, `spk_desktop_host`, LibRaw integration, and POSIX `image_writer` |
+| [`packaging/linux/`](packaging/linux/) | Desktop entry (`spektralab-linux.desktop`) and AppImage packaging script (`build-appimage.sh`) |
+| [`build-linux-qt.sh`](build-linux-qt.sh) | One-step Linux Qt dependency bootstrap, CMake/Ninja build, and CTest runner |
+| [`.github/workflows/linux-qt-appimage.yml`](.github/workflows/linux-qt-appimage.yml) | CI workflow for building, testing, and packaging the Linux Qt AppImage |
+| [`app/SpektraLab/`](app/SpektraLab/), [`desktop/`](desktop/) | Upstream macOS (SwiftUI/Metal) and Tauri desktop sources |
+| [`ARCHITECTURE.md`](ARCHITECTURE.md), [`AGENTS.md`](AGENTS.md) | Upstream engine architecture and engineering notes |
 
-## Windows and Linux
+## Credits and Licences
 
-This repository also contains a C++/Vulkan backend for the engine, native LibRaw decoding, RGB16
-TIFF export and Windows desktop viewers, contributed separately from the Mac app. See the
-[Windows build guide](engine/WINDOWS.md) and [feature coverage](engine/WINDOWS_FEATURE_COVERAGE.md)
-for the tested scope. The [Qt Quick frontend](windows_UI/README.md) brings the film/print editor
-layout to Windows; the [minimal Win32 viewer](engine/WINDOWS_DESKTOP.md) is also retained. The Mac
-app described above has interface and display features they do not. Future development will have a
-Tauri-based frontend.
+**The SpektraLab engine is derived from [spektrafilm](https://github.com/andreavolpato/spektrafilm) by Andrea Volpato (GPL-3.0-or-later)**, and this repository is forked from [JamesQiu2005/SpektraLab](https://github.com/JamesQiu2005/SpektraLab). See [`license/NOTICE.md`](license/NOTICE.md) and [`engine/resources_product/NOTICE.md`](engine/resources_product/NOTICE.md) for full provenance.
 
-## Support SpektraLab
-
-SpektraLab for the Mac is free and open source, and it will stay that way. If it has earned a place
-in your work and you'd like to support where it goes next, please consider SpektraLab for iPhone and
-iPad on the App Store. Code **25OFF** takes 25% off.
-
-## Credits and licence
-
-**The SpektraLab engine is a C++/Metal implementation derived from spektrafilm by Andrea Volpato
-(GPL-3.0-or-later).** The film process model, its 28 measured colour profiles and the print LUTs
-are [spektrafilm](https://github.com/andreavolpato/spektrafilm)'s. The four black-and-white film
-profiles and the Multigrade paper profile are SpektraLab's own, built from the manufacturers'
-published data sheets (`engine/resources_product/NOTICE.md`). `license/NOTICE.md` says what was
-derived and what was changed.
-
-| | |
+| Component | Licence |
 |---|---|
-| the app and the engine | GPL-3.0-or-later (`license/LICENSE`) |
-| spektrafilm's film and paper profiles, the print LUTs | CC BY-SA 4.0 (`license/SPEKTRAFILM_LICENSE.txt`) |
-| metal-cpp | Apache-2.0 |
-| spklib, the library helper | MIT, shipped as a prebuilt helper binary |
-| LibRaw, the optional RAW decoder (from 2.4.2) | LGPL-2.1 (of LibRaw's LGPL-2.1 / CDDL-1.0), unmodified, in a separate helper binary (`vendor/libraw/`) |
+| Application and render engine | GPL-3.0-or-later ([`license/LICENSE`](license/LICENSE)) |
+| spektrafilm film/paper profiles and print LUTs | CC BY-SA 4.0 ([`license/SPEKTRAFILM_LICENSE.txt`](license/SPEKTRAFILM_LICENSE.txt)) |
+| [LibRaw](https://github.com/LibRaw/LibRaw) (`0.22.2`) | LGPL-2.1 (of LGPL-2.1 / CDDL-1.0) |
+| `volk` (`engine/third_party/volk`) | MIT |
+| `Vulkan-Headers` | Apache-2.0 OR MIT |
+| `stb_image` / `stb_image_write` / `stb_truetype` | MIT / Public Domain |
+| Qt 6 | LGPL-3.0 / GPL-3.0 |
 
-<!-- The spklib link below resolves only once that repository is published. -->
-Capture One catalogs are read by spklib (MIT, https://github.com/JamesQiu2005/SpektraLab_library);
-the app ships its prebuilt helper.
+## Trademark & Unofficial Fork Notice
 
-The optional RAW decoder (**Settings › Develop › RAW decoder › LibRaw**, from 2.4.2) is
-[LibRaw](https://github.com/LibRaw/LibRaw), used under the LGPL-2.1 option of its LGPL-2.1 / CDDL-1.0
-dual licence. It is linked, unmodified, into SpektraLab's own helper `spkraw-host`, a separate
-executable in `Contents/Helpers` that the app runs as a process of its own; LibRaw is never linked into
-the app. The exact LibRaw source is upstream commit `42f89c16` (0.23.0-Snapshot202611;
-`engine/third_party/libraw-pin/` has its tree id and checksums). The helper's own source is in
-`engine/raw-helper/` (GPL-3.0-or-later), and `engine/raw-helper/build-mac.sh` fetches and verifies that
-LibRaw and rebuilds the helper, so you can rebuild it against a LibRaw of your own and put it in place
-of the shipped one. LibRaw's licence and copyright notices are in `vendor/libraw/`, in the app
-(`Contents/Resources/Licenses/LibRaw`) and in the disk image's `Licenses` folder.
+This project (`spektralab-linux`) is an **unofficial** Linux Qt port/fork based on [SpektraLab](https://github.com/JamesQiu2005/SpektraLab) and is not endorsed by or affiliated with Guangzhou Songzi Intelligent Technology Services Co., Ltd. or the upstream SpektraLab project.
 
-The Official AtomGit mirror is in this link: [SpektraLab](https://atomgit.com/DomesticDragon05/SpektraLab)
-
-## Trademark
-
-SpektraLab™ and the SpektraLab icon are managed by Guangzhou Songzi Intelligent
-Technology Services Co., Ltd.; trademark registration is in progress.
-
-Forks are welcome. You can study, modify, port and redistribute the code under
-its licences, which cover the code and data but not the name or the icon. Keeping
-both in a personal fork is fine. If you publish a build for other people, even a
-free one, please give it its own name and icon. You are welcome to say it is
-based on SpektraLab, as long as it is clear that your project is unofficial.
-
-We reserve the right to act against builds that pass themselves off as official
-or imply our endorsement.
-
-Capture One is a trademark of Capture One A/S. SpektraLab and spklib are not affiliated with or
-endorsed by it; they read a catalog and never write to it. SpektraLab is not affiliated with or
-endorsed by the spektrafilm project. Film and paper names are their owners' trademarks; they say
-which published data a profile was built from.
+SpektraLab™ and the SpektraLab icon are managed by Guangzhou Songzi Intelligent Technology Services Co., Ltd. Film and paper names are their respective owners' trademarks and identify the published data from which profiles were built.
