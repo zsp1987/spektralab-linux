@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -368,12 +369,17 @@ int main(int argc,char** argv) {
         std::fwrite(bytes.data(),1,std::size_t(bytes.size()),stderr);std::fputc('\n',stderr);std::fflush(stderr);
     });
     QGuiApplication app(argc,argv);
+    QIcon appIcon;
+    for(const char* path:{":/icons/icon-512.png",":/icons/icon-256.png",":/icons/icon-128.png",":/icons/icon-64.png",":/icons/icon-32.png"})
+        appIcon.addFile(QString::fromLatin1(path));
+    app.setWindowIcon(appIcon);
 #ifdef _WIN32
     app.setOrganizationName("SpektraLab");app.setApplicationName("SpektraLab Windows");
     QQuickStyle::setStyle("Basic");
     QCommandLineParser parser;parser.setApplicationDescription("SpektraLab Windows Qt Quick preview");parser.addHelpOption();
 #else
     app.setOrganizationName("SpektraLab");app.setApplicationName("SpektraLab");
+    app.setDesktopFileName(QStringLiteral("spektralab-linux"));
     QQuickStyle::setStyle("Basic");
     QCommandLineParser parser;parser.setApplicationDescription("SpektraLab Qt Quick preview");parser.addHelpOption();
 #endif

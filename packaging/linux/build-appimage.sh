@@ -63,14 +63,16 @@ rm -rf "$appdir"
 mkdir -p \
   "$appdir/usr/bin" \
   "$appdir/usr/share/spektralab" \
-  "$appdir/usr/share/icons/hicolor/512x512/apps" \
   "$appdir/usr/share/applications"
 
 cp -a "$app_bin" "$appdir/usr/bin/SpektraLabQt"
 cp -a "$app_resources" "$appdir/usr/share/spektralab/resources"
 cp -a "$app_licenses" "$appdir/usr/share/spektralab/licenses"
-cp -a "$repo/desktop/src-tauri/icons/icon.png" \
-  "$appdir/usr/share/icons/hicolor/512x512/apps/spektralab-linux.png"
+for size in 16 32 48 64 128 256 512; do
+  mkdir -p "$appdir/usr/share/icons/hicolor/${size}x${size}/apps"
+  cp -a "$repo/packaging/linux/icons/spektralab-linux-${size}.png" \
+    "$appdir/usr/share/icons/hicolor/${size}x${size}/apps/spektralab-linux.png"
+done
 cp -a "$repo/packaging/linux/spektralab-linux.desktop" \
   "$appdir/usr/share/applications/spektralab-linux.desktop"
 

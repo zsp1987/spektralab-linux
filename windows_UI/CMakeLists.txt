@@ -32,6 +32,15 @@ set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(SpektraLabQt URI SpektraLab VERSION 1.0
     QML_FILES qml/Main.qml qml/Theme.qml qml/Section.qml qml/ActionButton.qml
     NO_CACHEGEN)
+qt_add_resources(SpektraLabQt "app_icons"
+    PREFIX "/icons"
+    BASE "resources"
+    FILES
+        resources/icon-512.png
+        resources/icon-256.png
+        resources/icon-128.png
+        resources/icon-64.png
+        resources/icon-32.png)
 set_target_properties(SpektraLabQt PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/app")
 
 # The one resource directory is explicitly adjacent to the executable. No
