@@ -13,6 +13,10 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <unistd.h>
 #endif
 
 namespace spk::io {
@@ -122,6 +126,62 @@ private:
     bool committed_ = false;
     std::string& error_;
 };
+#else
+class NewFile {
+public:
+    explicit NewFile(std::string& error) : error_(error) {}
+    ~NewFile() {
+        if (fd_ < 0) return;
+        if (!committed_ && !path_.empty()) {
+            if (::unlink(path_.c_str()) != 0) {
+                const int failure = errno;
+                try { error_ += "; partial TIFF cleanup failed (" + std::string(std::strerror(failure)) + ")"; }
+                catch (...) {}
+            }
+        }
+        ::close(fd_);
+    }
+    bool open(const std::filesystem::path& path) {
+        fd_ = ::open(path.c_str(), O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+        if (fd_ >= 0) {
+            path_ = path;
+            return true;
+        }
+        error_ = "cannot create TIFF without overwriting (" + std::string(std::strerror(errno)) + ")";
+        return false;
+    }
+    bool write(const uint8_t* data, size_t bytes) {
+        while (bytes) {
+            const ssize_t written = ::write(fd_, data, bytes);
+            if (written < 0) {
+                if (errno == EINTR) continue;
+                error_ = "TIFF write failed (" + std::string(std::strerror(errno)) + ")";
+                return false;
+            }
+            if (written == 0) {
+                error_ = "TIFF write failed (short write)";
+                return false;
+            }
+            data += size_t(written);
+            bytes -= size_t(written);
+        }
+        return true;
+    }
+    bool commit() {
+        if (::fsync(fd_) != 0) {
+            error_ = "TIFF flush failed (" + std::string(std::strerror(errno)) + ")";
+            return false;
+        }
+        committed_ = true;
+        return true;
+    }
+    void* release() noexcept { return nullptr; }
+private:
+    int fd_ = -1;
+    std::filesystem::path path_;
+    bool committed_ = false;
+    std::string& error_;
+};
 #endif
 
 struct Field { uint16_t tag, type; uint32_t count, value; };
@@ -132,9 +192,11 @@ bool write_srgb_tiff_impl(const std::filesystem::path& destination, const uint16
                           void** native_handle, std::string& error) {
     error.clear();
 #ifndef _WIN32
-    error = "the native TIFF file writer currently requires Windows";
-    return false;
-#else
+    if (native_handle != nullptr) {
+        error = "held native TIFF handles are only supported on Windows";
+        return false;
+    }
+#endif
     try {
         if (!rgba || !width || !height || row_stride_px < width || destination.empty()) {
             error = "invalid TIFF image pointer, dimensions, row stride, or destination"; return false;
@@ -165,7 +227,11 @@ bool write_srgb_tiff_impl(const std::filesystem::path& destination, const uint16
         for (size_t i = 0; i < 3; ++i) { le16(header, bits + 2 * i, 16); le16(header, samples + 2 * i, 1); }
         const uint32_t resolution = payload(8);
         le32(header, resolution, 1); le32(header, resolution + 4, 1);
+#ifdef _WIN32
         constexpr char software[] = "SpektraLab Windows host";
+#else
+        constexpr char software[] = "SpektraLab Linux host";
+#endif
         const uint32_t software_at = payload(sizeof software);
         std::memcpy(header.data() + software_at, software, sizeof software);
         const uint32_t icc_at = payload(profile.size());
@@ -226,14 +292,15 @@ bool write_srgb_tiff_impl(const std::filesystem::path& destination, const uint16
             y += rows;
         }
         if (!file.commit()) return false;
+#ifdef _WIN32
         if (native_handle) *native_handle = file.release();
+#endif
         return true;
     } catch (const std::exception& exc) {
         error = std::string("TIFF export failed: ") + exc.what() +
                 (error.empty() ? "" : "; " + error);
         return false;
     }
-#endif
 }
 
 }  // namespace

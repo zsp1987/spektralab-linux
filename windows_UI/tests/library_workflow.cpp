@@ -37,7 +37,11 @@ std::filesystem::path nativePath(const QString& value) {
 #endif
 }
 QString sourcePath(const PreviewController& controller) {
+#ifdef _WIN32
     return controller.frame()?QString::fromStdWString(controller.frame()->source.wstring()):QString();
+#else
+    return controller.frame()?QString::fromStdString(controller.frame()->source.string()):QString();
+#endif
 }
 void waitFor(const std::function<bool()>& condition,const QString& description) {
     if(condition())return;

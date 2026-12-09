@@ -354,11 +354,13 @@ private:
 }
 
 int main(int argc,char** argv) {
+#ifdef _WIN32
     // The Windows offscreen plugin uses a file font database instead of the
     // native DirectWrite one. Reuse installed system fonts for the explicit
     // test platform; no fonts are copied or bundled with the application.
     if(qEnvironmentVariable("QT_QPA_PLATFORM")=="offscreen"&&qEnvironmentVariableIsEmpty("QT_QPA_FONTDIR"))
         qputenv("QT_QPA_FONTDIR",(qEnvironmentVariable("WINDIR")+"/Fonts").toUtf8());
+#endif
     // Preserve Qt diagnostics when launched by a validation runner with
     // redirected stderr, even though the production executable has no console.
     qInstallMessageHandler([](QtMsgType type,const QMessageLogContext& context,const QString& message){
@@ -366,9 +368,15 @@ int main(int argc,char** argv) {
         std::fwrite(bytes.data(),1,std::size_t(bytes.size()),stderr);std::fputc('\n',stderr);std::fflush(stderr);
     });
     QGuiApplication app(argc,argv);
+#ifdef _WIN32
     app.setOrganizationName("SpektraLab");app.setApplicationName("SpektraLab Windows");
     QQuickStyle::setStyle("Basic");
     QCommandLineParser parser;parser.setApplicationDescription("SpektraLab Windows Qt Quick preview");parser.addHelpOption();
+#else
+    app.setOrganizationName("SpektraLab");app.setApplicationName("SpektraLab");
+    QQuickStyle::setStyle("Basic");
+    QCommandLineParser parser;parser.setApplicationDescription("SpektraLab Qt Quick preview");parser.addHelpOption();
+#endif
     parser.addOptions({{"resources","Engine resource directory","directory"},
                        {"open","Open a RAW file","file"},
                        {"snapshot","Save one rendered window capture to a new PNG and exit (requires --open)","file"},
@@ -376,7 +384,13 @@ int main(int argc,char** argv) {
                        {"self-test","Run real RAW frontend checks and save a report in a NEW directory","directory"},
                        {"reject","Unsupported RAW for the failed-open check","file"}});
     parser.process(app);
-    const auto resources=parser.isSet("resources")?parser.value("resources"):QCoreApplication::applicationDirPath()+"/resources";
+    const auto resources=[&]() -> QString {
+        if(parser.isSet("resources"))return parser.value("resources");
+        const QString adjacent=QCoreApplication::applicationDirPath()+"/resources";
+        if(QFileInfo::exists(adjacent))return adjacent;
+        const QString shared=QDir::cleanPath(QCoreApplication::applicationDirPath()+"/../share/spektralab/resources");
+        return QFileInfo::exists(shared)?shared:adjacent;
+    }();
     const bool testing=parser.isSet("self-test");
     const bool snapshot=parser.isSet("snapshot");
     if(snapshot&&(!parser.isSet("open")||testing||QFileInfo::exists(parser.value("snapshot"))))return 2;
@@ -392,7 +406,12 @@ int main(int argc,char** argv) {
         parser.isSet("edit-store")?QFileInfo(parser.value("edit-store")).absoluteFilePath():
         snapshot?QFileInfo(parser.value("snapshot")).absoluteFilePath()+"-edits":QString{};
     auto failDisplay=std::make_shared<bool>(false);
-    PreviewController controller(std::filesystem::path(resources.toStdWString()),nullptr,
+#ifdef _WIN32
+    const auto resourcePath=std::filesystem::path(resources.toStdWString());
+#else
+    const auto resourcePath=std::filesystem::path(resources.toStdString());
+#endif
+    PreviewController controller(resourcePath,nullptr,
         [failDisplay](const auto& frame){if(*failDisplay){*failDisplay=false;throw std::runtime_error("Injected display publication failure");}return PreviewController::imageFromFrame(frame);},editDirectory);
     qmlRegisterType<FrameCanvas>("SpektraLab.Native",1,0,"FrameCanvas");
     QQmlApplicationEngine engine;engine.rootContext()->setContextProperty("preview",&controller);

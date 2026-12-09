@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=SpektraLab Linux
+Comment=Spectral film and print darkroom simulator (unofficial Linux Qt build)
+Exec=SpektraLabQt %F
+Icon=spektralab-linux
+Terminal=false
+Categories=Graphics;Photography;
+StartupWMClass=SpektraLabQt

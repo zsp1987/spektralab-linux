@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.22)
 # Also usable as add_subdirectory(windows_UI) after the engine defines
 # spk_desktop_host. The standalone mode never modifies the engine checkout.
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-    project(SpektraLabWindowsUI LANGUAGES CXX)
+    project(SpektraLabWindowsUI LANGUAGES C CXX)
     include(CTest)
     set(SPEKTRALAB_SOURCE_ROOT "" CACHE PATH "Source tree supplying engine/")
     if(NOT EXISTS "${SPEKTRALAB_SOURCE_ROOT}/engine/CMakeLists.txt")
@@ -38,9 +38,9 @@ set_target_properties(SpektraLabQt PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_
 # lookup through another checkout and no Python in the application.
 add_custom_target(spektralab_qt_resources ALL
     COMMAND "${CMAKE_COMMAND}" -E copy_directory
-        "$<TARGET_FILE_DIR:spk_raw_render>/resources" "$<TARGET_FILE_DIR:SpektraLabQt>/resources"
+        "$<TARGET_PROPERTY:spk_desktop_host,BINARY_DIR>/resources" "$<TARGET_FILE_DIR:SpektraLabQt>/resources"
     COMMAND "${CMAKE_COMMAND}" -E copy_directory
-        "$<TARGET_FILE_DIR:spk_raw_render>/licenses" "$<TARGET_FILE_DIR:SpektraLabQt>/licenses"
+        "$<TARGET_PROPERTY:spk_desktop_host,BINARY_DIR>/licenses" "$<TARGET_FILE_DIR:SpektraLabQt>/licenses"
     VERBATIM)
 add_dependencies(spektralab_qt_resources spektralab_vulkan_resources)
 add_dependencies(SpektraLabQt spektralab_qt_resources)

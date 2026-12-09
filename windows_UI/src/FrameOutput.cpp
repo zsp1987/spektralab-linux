@@ -17,6 +17,12 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#else
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#include <fcntl.h>
+#include <unistd.h>
 #endif
 
 namespace spk::desktop::output {
@@ -77,8 +83,20 @@ void publish(const fs::path& partial,const fs::path& destination) {
         fail(QStringLiteral("Cannot publish export without replacing an existing file (Windows error %1)")
              .arg(GetLastError()));
 #else
-    if(!QFile::rename(pathText(partial),pathText(destination)))
-        fail(QStringLiteral("Cannot publish export without replacing an existing file"));
+#ifdef __linux__
+    if(::renameat2(AT_FDCWD,partial.c_str(),AT_FDCWD,destination.c_str(),RENAME_NOREPLACE)==0)
+        return;
+    const int err=errno;
+    if(err!=ENOSYS&&err!=EINVAL)
+        fail(QStringLiteral("Cannot publish export without replacing an existing file (%1)")
+             .arg(QString::fromLocal8Bit(std::strerror(err))));
+#endif
+    if(::link(partial.c_str(),destination.c_str())!=0) {
+        const int err=errno;
+        fail(QStringLiteral("Cannot publish export without replacing an existing file (%1)")
+             .arg(QString::fromLocal8Bit(std::strerror(err))));
+    }
+    ::unlink(partial.c_str());
 #endif
 }
 

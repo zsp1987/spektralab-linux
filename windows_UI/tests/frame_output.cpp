@@ -24,7 +24,20 @@ void check(bool value,const char* message) {if(!value)throw std::runtime_error(m
 template<class Function> void rejects(Function action,const char* message) {
     try{action();}catch(const std::exception&){return;}throw std::runtime_error(message);
 }
-fs::path native(const QString& path){return fs::path(path.toStdWString());}
+fs::path native(const QString& path){
+#ifdef _WIN32
+    return fs::path(path.toStdWString());
+#else
+    return fs::path(path.toStdString());
+#endif
+}
+QString pathText(const fs::path& path){
+#ifdef _WIN32
+    return QString::fromStdWString(path.wstring());
+#else
+    return QString::fromStdString(path.string());
+#endif
+}
 QByteArray read(const QString& path) {
     QFile file(path);check(file.open(QIODevice::ReadOnly),"cannot read test file");return file.readAll();
 }
@@ -216,7 +229,7 @@ int main(int argc,char** argv) {
         QTemporaryDir temporary;check(temporary.isValid(),"cannot create test folder");
         const QString folder=argc>=3?QString::fromLocal8Bit(argv[2]):temporary.path();
         check(QDir().mkpath(folder),"cannot create evidence folder");
-        const auto icc=read(QString::fromStdWString((resources/"io"/"sRGB.icc").wstring()));
+        const auto icc=read(pathText(resources/"io"/"sRGB.icc"));
         const QImage original=fixture();const auto originalBytes=QByteArray(reinterpret_cast<const char*>(original.constBits()),original.sizeInBytes());
         const QRectF crop(.17,.19,.62,.66);
         // Independent expected edges: (1.53,1.33)-(7.11,5.95) -> (2,1)-(7,6).

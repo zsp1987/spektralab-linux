@@ -12,7 +12,21 @@ namespace desktop=spk::desktop;
 namespace output=desktop::output;
 namespace editing=desktop::editing;
 QString text(const std::string& s) { return QString::fromUtf8(s.data(),qsizetype(s.size())); }
-std::filesystem::path path(const QUrl& u) { return std::filesystem::path(u.toLocalFile().toStdWString()); }
+std::filesystem::path nativePath(const QString& text) {
+#ifdef _WIN32
+    return std::filesystem::path(text.toStdWString());
+#else
+    return std::filesystem::path(text.toStdString());
+#endif
+}
+QString pathText(const std::filesystem::path& p) {
+#ifdef _WIN32
+    return QString::fromStdWString(p.wstring());
+#else
+    return QString::fromStdString(p.string());
+#endif
+}
+std::filesystem::path path(const QUrl& u) { return nativePath(u.toLocalFile()); }
 QVariantList list(const std::vector<desktop::Stock>& stocks) {
     QVariantList result;
     for(const auto& s:stocks) result.push_back(QVariantMap{{"id",text(s.id)},{"name",text(s.label)},{"positive",s.is_positive}});
@@ -172,8 +186,8 @@ bool PreviewController::dirty() const {
 bool PreviewController::filmIsPositive() const {
     return film_index_>=0&&std::size_t(film_index_)<catalog_.films.size()&&catalog_.films[film_index_].is_positive;
 }
-QString PreviewController::fileName() const {return frame_?QString::fromStdWString(frame_->source.filename().wstring()):QString();}
-QUrl PreviewController::sourceFolder() const {return frame_?QUrl::fromLocalFile(QString::fromStdWString(frame_->source.parent_path().wstring())):QUrl();}
+QString PreviewController::fileName() const {return frame_?pathText(frame_->source.filename()):QString();}
+QUrl PreviewController::sourceFolder() const {return frame_?QUrl::fromLocalFile(pathText(frame_->source.parent_path())):QUrl();}
 QVariantMap PreviewController::metadata() const {
     if(!frame_)return {};
     return {{"width",image_.width()},{"height",image_.height()},
@@ -496,7 +510,7 @@ void PreviewController::exportBatch(const QUrl& folder,int format,int quality,in
                 QString name=stem+extension;int suffix=2;
                 while(names.contains(name.toCaseFolded()))name=stem+"-"+QString::number(suffix++)+extension;
                 names.insert(name.toCaseFolded());
-                const auto target=destination/std::filesystem::path(name.toStdWString());
+                const auto target=destination/nativePath(name);
                 try {
                     if(std::filesystem::exists(target))++skipped;
                     else {

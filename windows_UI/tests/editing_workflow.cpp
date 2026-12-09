@@ -30,7 +30,20 @@ void check(bool passed,const QString& name) {
     if(!passed)throw std::runtime_error(name.toUtf8().toStdString());
 }
 bool near(double a,double b){return std::abs(a-b)<1e-10;}
-std::filesystem::path nativePath(const QString& value){return std::filesystem::path(value.toStdWString());}
+std::filesystem::path nativePath(const QString& value){
+#ifdef _WIN32
+    return std::filesystem::path(value.toStdWString());
+#else
+    return std::filesystem::path(value.toStdString());
+#endif
+}
+QString pathText(const std::filesystem::path& value){
+#ifdef _WIN32
+    return QString::fromStdWString(value.wstring());
+#else
+    return QString::fromStdString(value.string());
+#endif
+}
 void waitFor(const std::function<bool()>& condition,const QString& description) {
     if(condition())return;
     QEventLoop loop;QTimer poll,deadline;
@@ -88,7 +101,7 @@ void writeNew(const QString& path,const QByteArray& data) {
 }
 void checkPhoto(const PreviewController& c,int index,const QString& source) {
     check(c.activeIndex()==index&&c.frame()&&
-          QFileInfo(QString::fromStdWString(c.frame()->source.wstring())).canonicalFilePath()==QFileInfo(source).canonicalFilePath(),
+          QFileInfo(pathText(c.frame()->source)).canonicalFilePath()==QFileInfo(source).canonicalFilePath(),
           "Active index and displayed source agree");
 }
 }
