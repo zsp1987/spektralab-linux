@@ -2,18 +2,22 @@
 #include "desktop/preview_host.hpp"
 #include "FrameOutput.hpp"
 #include "EditStore.hpp"
+#include "LibraryStore.hpp"
+#include "ThumbnailCache.hpp"
 #include <QImage>
 #include <QObject>
 #include <QTimer>
 #include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
+#include <atomic>
 #include <condition_variable>
+#include <cstdint>
 #include <deque>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <thread>
-#include <atomic>
 
 class PreviewController final : public QObject {
     Q_OBJECT
@@ -36,7 +40,19 @@ class PreviewController final : public QObject {
     Q_PROPERTY(int decodeMode READ decodeMode WRITE setDecodeMode NOTIFY settingsChanged)
     Q_PROPERTY(double exposureEv READ exposureEv WRITE setExposureEv NOTIFY settingsChanged)
     Q_PROPERTY(QVariantMap adjustments READ adjustments NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantMap dateBack READ dateBack NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList libraryItems READ libraryItems NOTIFY libraryChanged)
+    Q_PROPERTY(QVariantList filteredLibraryItems READ filteredLibraryItems NOTIFY libraryChanged)
+    Q_PROPERTY(QVariantList libraryFolders READ libraryFolders NOTIFY libraryChanged)
+    Q_PROPERTY(QVariantMap libraryCounts READ libraryCounts NOTIFY libraryChanged)
+    Q_PROPERTY(QString activeCollection READ activeCollection WRITE setActiveCollection NOTIFY libraryChanged)
+    Q_PROPERTY(QString searchQuery READ searchQuery WRITE setSearchQuery NOTIFY libraryChanged)
+    Q_PROPERTY(int ratingFilter READ ratingFilter WRITE setRatingFilter NOTIFY libraryChanged)
+    Q_PROPERTY(int colorFilter READ colorFilter WRITE setColorFilter NOTIFY libraryChanged)
+    Q_PROPERTY(QString sortBy READ sortBy WRITE setSortBy NOTIFY libraryChanged)
+    Q_PROPERTY(bool sortAsc READ sortAsc WRITE setSortAsc NOTIFY libraryChanged)
+    Q_PROPERTY(bool probing READ probing NOTIFY stateChanged)
+    Q_PROPERTY(QString probeStatus READ probeStatus NOTIFY stateChanged)
     Q_PROPERTY(int activeIndex READ activeIndex NOTIFY libraryChanged)
     Q_PROPERTY(int selectedCount READ selectedCount NOTIFY libraryChanged)
     Q_PROPERTY(QImage uncroppedImage READ uncroppedImage NOTIFY frameChanged)
@@ -54,9 +70,14 @@ class PreviewController final : public QObject {
     Q_PROPERTY(double straightenDegrees READ straightenDegrees NOTIFY geometryChanged)
 public:
     using ImageFactory=std::function<QImage(const spk::desktop::FramePtr&)>;
-    explicit PreviewController(std::filesystem::path resources, QObject* parent=nullptr, ImageFactory imageFactory={}, QString editDirectory={});
+    explicit PreviewController(std::filesystem::path resources, QObject* parent=nullptr,
+                               ImageFactory imageFactory={}, QString editDirectory={},
+                               bool persistentLibrary=false);
     static QImage imageFromFrame(const spk::desktop::FramePtr&);
     ~PreviewController() override;
+
+    std::shared_ptr<spk::desktop::ThumbnailCache> thumbnailCache() const { return thumb_cache_; }
+
     bool ready() const { return ready_; }
     bool busy() const { return busy_; }
     bool hasFrame() const { return bool(frame_); }
@@ -76,7 +97,19 @@ public:
     int decodeMode() const { return decode_mode_; }
     double exposureEv() const { return exposure_ev_; }
     QVariantMap adjustments() const;
+    QVariantMap dateBack() const;
     QVariantList libraryItems() const;
+    QVariantList filteredLibraryItems() const;
+    QVariantList libraryFolders() const;
+    QVariantMap libraryCounts() const;
+    QString activeCollection() const { return active_collection_; }
+    QString searchQuery() const { return search_query_; }
+    int ratingFilter() const { return rating_filter_; }
+    int colorFilter() const { return color_filter_; }
+    QString sortBy() const { return sort_by_; }
+    bool sortAsc() const { return sort_asc_; }
+    bool probing() const { return probing_; }
+    QString probeStatus() const;
     int activeIndex() const { return active_index_; }
     int selectedCount() const;
     QImage uncroppedImage() const { return full_image_; }
@@ -96,14 +129,32 @@ public:
     void setPaperIndex(int value);
     void setDecodeMode(int value);
     void setExposureEv(double value);
+    void setActiveCollection(const QString& value);
+    void setSearchQuery(const QString& value);
+    void setRatingFilter(int value);
+    void setColorFilter(int value);
+    void setSortBy(const QString& value);
+    void setSortAsc(bool value);
     spk::desktop::FramePtr frame() const { return frame_; }
     Q_INVOKABLE void openRaw(const QUrl& path);
     Q_INVOKABLE void openFiles(const QVariantList& urls);
+    Q_INVOKABLE void importFolder(const QUrl& folderUrl, bool recursive=true);
+    Q_INVOKABLE void rescanFolder(const QString& folderPath);
+    Q_INVOKABLE void removeFolderFromLibrary(const QString& folderPath);
     Q_INVOKABLE void selectImage(int index);
     Q_INVOKABLE void setItemSelected(int index, bool selected);
+    Q_INVOKABLE void selectOnly(int index);
+    Q_INVOKABLE void selectRange(int fromVisibleRow, int toVisibleRow);
     Q_INVOKABLE void selectAllPhotos(bool selected);
+    Q_INVOKABLE void setPhotoRating(int index, int rating);
+    Q_INVOKABLE void setSelectedRating(int rating);
+    Q_INVOKABLE void setPhotoColorLabel(int index, int label);
+    Q_INVOKABLE void setSelectedColorLabel(int label);
+    Q_INVOKABLE void removeSelectedFromLibrary();
+    Q_INVOKABLE void clearLibraryFilters();
     Q_INVOKABLE void syncSelectedSettings(bool includeCrop=false);
     Q_INVOKABLE void setAdjustment(const QString& name, const QVariant& value);
+    Q_INVOKABLE void setDateBackField(const QString& key, const QVariant& value);
     Q_INVOKABLE void setCropRect(const QRectF& crop);
     Q_INVOKABLE void resetCrop();
     Q_INVOKABLE void setCropAspect(double ratio);
@@ -147,24 +198,49 @@ private:
         spk::desktop::FramePtr frame;
         spk::desktop::Catalog catalog;
     };
+    struct ProbeTask {
+        QString canonicalPath;
+        QString thumbKey;
+    };
+    struct ProbeResult {
+        QString canonicalPath;
+        QString thumbKey;
+        std::int64_t captureTimestamp=0;
+        QString camera;
+        int width=0, height=0;
+        float shutter=0.0f, aperture=0.0f, iso=0.0f, focalLen=0.0f;
+        QImage thumb;
+        bool ok=false;
+    };
     using Job = std::function<Reply(spk::desktop::PreviewHost&)>;
     void workerLoop(std::filesystem::path resources);
+    void probeLoop();
+    void enqueueProbe(const QString& canonicalPath, const QString& thumbKey);
+    void applyProbeResult(ProbeResult result);
     void deliver(Reply reply);
     void accept(Reply reply);
     void submit(Job job, QString status, QString operation);
     spk::desktop::RenderSettings settings() const;
     void restoreSettings();
-    void loadSettings(const spk::desktop::RenderSettings&, spk::desktop::DecodeMode);
+    void loadSettings(const spk::desktop::RenderSettings&, spk::desktop::DecodeMode,
+                      const spk::desktop::editing::DateBackConfig& dateBack={});
     void saveActiveSettings(bool recordHistory=false);
     void setGeometry(const spk::desktop::output::Geometry&,const QString& editKey={});
     spk::desktop::editing::State currentState() const;
     void restoreHistory(bool redo);
     void scheduleSave();
+    void scheduleLibrarySave();
+    void saveLibraryNow();
+    void loadPersistedLibrary();
     void updateThumbnail();
-    int addFile(const QUrl&);
+    int addFile(const QUrl& url, const QString& folderRoot={}, int importBatch=0, bool notify=true);
+    int importFolderInternal(const QString& folderPath, bool recursive, bool setCollection);
     void openItem(int index);
     void changed(const QString& editKey={});
     void schedulePreview();
+    std::int64_t activeCaptureTimestamp() const;
+    qint64 activeMtimeMs() const;
+    std::vector<int> visibleIndices() const;
     bool ready_=false, busy_=true, failed_=false;
     QString status_=QStringLiteral("正在启动渲染引擎…");
     QVariantList films_, papers_;
@@ -175,12 +251,27 @@ private:
     QImage image_;
     QImage full_image_;
     spk::desktop::output::Geometry geometry_;
+    spk::desktop::editing::DateBackConfig date_back_;
     spk::desktop::RenderSettings extra_settings_;
     struct LibraryItem {
         QUrl url;
+        QString canonicalPath;
+        QString thumbKey;
+        QString folder;
+        int importBatch=0;
+        int rating=0;
+        int colorLabel=0;
+        std::int64_t captureTimestamp=0;
+        qint64 mtimeMs=0;
+        QString camera;
+        int width=0, height=0;
+        float shutter=0.0f, aperture=0.0f, iso=0.0f, focalLen=0.0f;
+        bool probed=false;
+        int thumbRev=0;
         spk::desktop::RenderSettings settings;
         spk::desktop::DecodeMode mode=spk::desktop::DecodeMode::compatible16;
         spk::desktop::output::Geometry geometry;
+        spk::desktop::editing::DateBackConfig dateBack;
         QImage thumbnail;
         QString error;
         bool selected=true;
@@ -191,10 +282,22 @@ private:
     static spk::desktop::editing::State itemState(const LibraryItem&);
     void recordEdit(LibraryItem&,const spk::desktop::editing::State& before);
     std::vector<LibraryItem> library_;
+    std::vector<spk::desktop::library::FolderEntry> folders_;
+    int last_import_batch_=0;
+    QString active_collection_=QStringLiteral("all");
+    QString search_query_;
+    int rating_filter_=-1;
+    int color_filter_=-1;
+    QString sort_by_=QStringLiteral("date");
+    bool sort_asc_=false;
     int active_index_=-1;
     std::filesystem::path resources_;
     spk::desktop::editing::Store edit_store_;
+    bool persistent_library_=false;
+    spk::desktop::library::LibraryStore library_store_;
+    std::shared_ptr<spk::desktop::ThumbnailCache> thumb_cache_;
     QTimer save_timer_;
+    QTimer library_save_timer_;
     int gesture_index_=-1;
     QString gesture_key_;
     bool gesture_recorded_=false;
@@ -212,4 +315,11 @@ private:
     std::deque<Job> jobs_;
     bool stopping_=false;
     std::thread worker_;
+    std::mutex probe_mutex_;
+    std::condition_variable probe_wake_;
+    std::deque<ProbeTask> probe_queue_;
+    bool probe_stopping_=false;
+    bool probing_=false;
+    int probe_done_=0, probe_total_=0;
+    std::thread probe_worker_;
 };

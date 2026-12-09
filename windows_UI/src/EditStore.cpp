@@ -11,6 +11,8 @@
 #include <QSaveFile>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <ctime>
 #include <stdexcept>
 
 namespace spk::desktop::editing {
@@ -88,6 +90,79 @@ QString stockId(const QJsonObject& parent, const char* key,
     return id;
 }
 
+QJsonObject dateBackJson(const DateBackConfig& db) {
+    return {
+        {"active", db.active},
+        {"source", db.source},
+        {"format", db.format},
+        {"manualDate", db.manualDate},
+        {"manualTime", db.manualTime},
+        {"customText", db.customText},
+        {"style", db.style},
+        {"corner", db.corner},
+        {"size", db.size},
+        {"exposureEv", db.exposureEv},
+        {"insetX", db.insetX},
+        {"insetY", db.insetY},
+    };
+}
+DateBackConfig parseDateBack(const QJsonObject& db) {
+    keys(db, {"active", "source", "format", "manualDate", "manualTime", "customText",
+              "style", "corner", "size", "exposureEv", "insetX", "insetY"}, QStringLiteral("dateBack"));
+    DateBackConfig out;
+    out.active = boolean(db, "active");
+    out.source = string(db, "source");
+    require(out.source == "metadata" || out.source == "manual",
+            QStringLiteral("Saved dateBack source is invalid"));
+    out.format = string(db, "format");
+    require(out.format == "nikon_ymd" || out.format == "nikon_dot" || out.format == "us_mdy" ||
+                out.format == "eu_dmy" || out.format == "nikon_dhm" || out.format == "ymd_hm" ||
+                out.format == "custom",
+            QStringLiteral("Saved dateBack format is invalid"));
+    out.manualDate = string(db, "manualDate");
+    out.manualTime = string(db, "manualTime");
+    out.customText = string(db, "customText");
+    require(out.manualDate.size() <= 32 && out.manualTime.size() <= 32 && out.customText.size() <= 128,
+            QStringLiteral("Saved dateBack text exceeds length limit"));
+    out.style = string(db, "style");
+    require(out.style == "lcd" || out.style == "dots", QStringLiteral("Saved dateBack style is invalid"));
+    out.corner = string(db, "corner");
+    require(out.corner == "br" || out.corner == "bl" || out.corner == "tr" || out.corner == "tl",
+            QStringLiteral("Saved dateBack corner is invalid"));
+    out.size = number(db, "size", 0.4, 3.0);
+    out.exposureEv = number(db, "exposureEv", -2.0, 8.0);
+    out.insetX = number(db, "insetX", 0.0, 30.0);
+    out.insetY = number(db, "insetY", 0.0, 30.0);
+    return out;
+}
+
+bool decodeTimestamp(std::int64_t captureTimestamp, qint64 fallbackMtimeMs, std::tm& out) {
+    if (captureTimestamp > 0) {
+        const std::time_t raw = static_cast<std::time_t>(captureTimestamp);
+#ifdef _WIN32
+        if (localtime_s(&out, &raw) == 0) return true;
+#else
+        if (localtime_r(&raw, &out) != nullptr) return true;
+#endif
+    }
+    if (fallbackMtimeMs > 0) {
+        const auto dt = QDateTime::fromMSecsSinceEpoch(fallbackMtimeMs);
+        if (dt.isValid()) {
+            const auto d = dt.date();
+            const auto t = dt.time();
+            out = {};
+            out.tm_year = d.year() - 1900;
+            out.tm_mon = d.month() - 1;
+            out.tm_mday = d.day();
+            out.tm_hour = t.hour();
+            out.tm_min = t.minute();
+            out.tm_sec = t.second();
+            return true;
+        }
+    }
+    return false;
+}
+
 QJsonObject stateJson(const State& state) {
     const auto& s = state.settings;
     const auto& g = state.geometry;
@@ -97,7 +172,7 @@ QJsonObject stateJson(const State& state) {
     case DecodeMode::headroom: mode = QStringLiteral("headroom"); break;
     default: fail(QStringLiteral("Saved edits contain an unsupported RAW decode mode"));
     }
-    return {{"settings", QJsonObject{
+    QJsonObject result{{"settings", QJsonObject{
         {"film_stock", QString::fromStdString(s.film_stock)},
         {"print_stock", QString::fromStdString(s.print_stock)},
         {"print_exposure", s.print_exposure}, {"film_exposure_ev", s.film_exposure_ev},
@@ -111,9 +186,15 @@ QJsonObject stateJson(const State& state) {
                                   {"width", g.crop.width()}, {"height", g.crop.height()}}},
             {"quarterTurns", g.quarterTurns}, {"flipHorizontal", g.flipHorizontal},
             {"flipVertical", g.flipVertical}, {"straightenDegrees", g.straightenDegrees}}}};
+    if (state.dateBack != DateBackConfig{})
+        result.insert(QStringLiteral("dateBack"), dateBackJson(state.dateBack));
+    return result;
 }
 State parseState(const QJsonObject& value, const Catalog* catalog) {
-    keys(value, {"settings", "decodeMode", "geometry"}, QStringLiteral("state"));
+    if (value.contains(QLatin1String("dateBack")))
+        keys(value, {"settings", "decodeMode", "geometry", "dateBack"}, QStringLiteral("state"));
+    else
+        keys(value, {"settings", "decodeMode", "geometry"}, QStringLiteral("state"));
     State state;
     const auto s = object(value, "settings");
     keys(s, {"film_stock", "print_stock", "print_exposure", "film_exposure_ev", "film_format_mm",
@@ -153,6 +234,8 @@ State parseState(const QJsonObject& value, const Catalog* catalog) {
     state.geometry.flipHorizontal = boolean(g, "flipHorizontal");
     state.geometry.flipVertical = boolean(g, "flipVertical");
     state.geometry.straightenDegrees = number(g, "straightenDegrees", -45.0, 45.0);
+    if (value.contains(QLatin1String("dateBack")))
+        state.dateBack = parseDateBack(object(value, "dateBack"));
     return state;
 }
 
@@ -324,6 +407,80 @@ void Store::save(const QUrl& source, const State& state) const {
     require(file.commit(), QStringLiteral("Cannot atomically save edits: ") + file.errorString());
     observations_.insert(key, {fingerprint(sourceId),
                                 QCryptographicHash::hash(bytes, QCryptographicHash::Sha256), {}, catalog});
+}
+
+QString formatCaptureDateTime(std::int64_t captureTimestamp, qint64 fallbackMtimeMs) {
+    std::tm tm{};
+    if (!decodeTimestamp(captureTimestamp, fallbackMtimeMs, tm)) return {};
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%04d-%02d-%02d %02d:%02d",
+                  tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min);
+    return QString::fromLatin1(buf);
+}
+
+QString formatDateBackText(const DateBackConfig& cfg, std::int64_t captureTimestamp,
+                           qint64 fallbackMtimeMs) {
+    if (cfg.format == "custom")
+        return cfg.customText.trimmed().left(48);
+
+    int year = 2026, month = 1, day = 1, hour = 0, minute = 0;
+    if (cfg.source == "manual") {
+        const auto d = QDate::fromString(cfg.manualDate.trimmed(), QStringLiteral("yyyy-MM-dd"));
+        const auto t = QTime::fromString(cfg.manualTime.trimmed(), QStringLiteral("HH:mm"));
+        const auto useDate = d.isValid() ? d : QDate::currentDate();
+        const auto useTime = t.isValid() ? t : QTime::currentTime();
+        year = useDate.year();
+        month = useDate.month();
+        day = useDate.day();
+        hour = useTime.hour();
+        minute = useTime.minute();
+    } else {
+        std::tm tm{};
+        if (decodeTimestamp(captureTimestamp, fallbackMtimeMs, tm)) {
+            year = tm.tm_year + 1900;
+            month = tm.tm_mon + 1;
+            day = tm.tm_mday;
+            hour = tm.tm_hour;
+            minute = tm.tm_min;
+        } else {
+            const auto now = QDateTime::currentDateTime();
+            year = now.date().year();
+            month = now.date().month();
+            day = now.date().day();
+            hour = now.time().hour();
+            minute = now.time().minute();
+        }
+    }
+
+    const int yy = ((year % 100) + 100) % 100;
+    char buf[48];
+    if (cfg.format == "nikon_dot") {
+        std::snprintf(buf, sizeof buf, "'%02d.%02d.%02d", yy, month, day);
+    } else if (cfg.format == "us_mdy") {
+        std::snprintf(buf, sizeof buf, "%02d %02d '%02d", month, day, yy);
+    } else if (cfg.format == "eu_dmy") {
+        std::snprintf(buf, sizeof buf, "%02d %02d '%02d", day, month, yy);
+    } else if (cfg.format == "nikon_dhm") {
+        std::snprintf(buf, sizeof buf, "%02d %02d:%02d", day, hour, minute);
+    } else if (cfg.format == "ymd_hm") {
+        std::snprintf(buf, sizeof buf, "'%02d %02d %02d %02d:%02d", yy, month, day, hour, minute);
+    } else {
+        std::snprintf(buf, sizeof buf, "'%02d %02d %02d", yy, month, day);
+    }
+    return QString::fromLatin1(buf);
+}
+
+void applyDateBackToSettings(spk::desktop::RenderSettings& s, const DateBackConfig& cfg,
+                             std::int64_t captureTimestamp, qint64 fallbackMtimeMs) {
+    const QString text = cfg.active ? formatDateBackText(cfg, captureTimestamp, fallbackMtimeMs).trimmed() : QString{};
+    s.date_imprint_active = cfg.active && !text.isEmpty();
+    s.date_imprint_text = text.toStdString();
+    s.date_imprint_style = cfg.style.toStdString();
+    s.date_imprint_corner = cfg.corner.toStdString();
+    s.date_imprint_size = std::clamp(cfg.size, 0.4, 3.0);
+    s.date_imprint_ev = std::clamp(cfg.exposureEv, -2.0, 8.0);
+    s.date_imprint_inset_x = std::clamp(cfg.insetX, 0.0, 30.0);
+    s.date_imprint_inset_y = std::clamp(cfg.insetY, 0.0, 30.0);
 }
 
 } // namespace spk::desktop::editing

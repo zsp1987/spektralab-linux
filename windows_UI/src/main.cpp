@@ -1,5 +1,6 @@
 #include "PreviewController.hpp"
 #include "FrameCanvas.hpp"
+#include "ThumbnailProvider.hpp"
 #include <QCommandLineParser>
 #include <QCryptographicHash>
 #include <QDir>
@@ -417,10 +418,14 @@ int main(int argc,char** argv) {
 #else
     const auto resourcePath=std::filesystem::path(resources.toStdString());
 #endif
+    const bool persistentLibrary=!testing&&!snapshot&&!parser.isSet("open")&&!parser.isSet("edit-store");
     PreviewController controller(resourcePath,nullptr,
-        [failDisplay](const auto& frame){if(*failDisplay){*failDisplay=false;throw std::runtime_error("Injected display publication failure");}return PreviewController::imageFromFrame(frame);},editDirectory);
+        [failDisplay](const auto& frame){if(*failDisplay){*failDisplay=false;throw std::runtime_error("Injected display publication failure");}return PreviewController::imageFromFrame(frame);},editDirectory,persistentLibrary);
     qmlRegisterType<FrameCanvas>("SpektraLab.Native",1,0,"FrameCanvas");
-    QQmlApplicationEngine engine;engine.rootContext()->setContextProperty("preview",&controller);
+    QQmlApplicationEngine engine;
+    engine.addImageProvider(QStringLiteral("thumb"),new spk::desktop::ThumbnailProvider(controller.thumbnailCache()));
+    engine.rootContext()->setContextProperty("preview",&controller);
+    engine.rootContext()->setContextProperty("startInDevelop",testing||snapshot||parser.isSet("open"));
     QObject::connect(&engine,&QQmlApplicationEngine::objectCreationFailed,&app,[]{QCoreApplication::exit(2);},Qt::QueuedConnection);
     engine.loadFromModule("SpektraLab","Main");
     if(engine.rootObjects().isEmpty())return 2;

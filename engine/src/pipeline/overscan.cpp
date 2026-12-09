@@ -506,6 +506,18 @@ void seven_seg_polys(const std::string& text, double h, double s0, double t0, Op
     for (char ch : text) {
         if (ch == ' ') { x += 0.45 * h; continue; }
         if (ch == '\'') { rect(x, 0.72 * h, th, 0.28 * h); x += 0.35 * h; continue; }
+        if (ch == ':') {
+            rect(x, 0.24 * h, th, th);
+            rect(x, 0.62 * h, th, th);
+            x += 0.35 * h;
+            continue;
+        }
+        if (ch == '.') { rect(x, 0.0, th, th); x += 0.35 * h; continue; }
+        if (ch == '-') {
+            rect(x + 0.6 * th, 0.5 * h - 0.5 * th, w - 1.2 * th, th);
+            x += w + 0.28 * h;
+            continue;
+        }
         if (ch < '0' || ch > '9') { x += 0.45 * h; continue; }
         const char* segs = kSeg[ch - '0'];
         const double gap = 0.6 * th;
@@ -528,7 +540,7 @@ double seven_seg_width(const std::string& text, double h) {
     double x = 0.0;
     for (char ch : text) {
         if (ch == ' ') x += 0.45 * h;
-        else if (ch == '\'') x += 0.35 * h;
+        else if (ch == '\'' || ch == ':' || ch == '.') x += 0.35 * h;
         else x += 0.52 * h + 0.28 * h;
     }
     return std::max(0.0, x - 0.28 * h);

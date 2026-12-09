@@ -11,10 +11,16 @@
 #include <limits>
 #include <iterator>
 #include <memory>
+#include <mutex>
 #include <utility>
 
 namespace spk::io {
 namespace {
+
+std::mutex& libraw_mutex() {
+    static std::mutex m;
+    return m;
+}
 
 using Clock = std::chrono::steady_clock;
 
@@ -106,6 +112,11 @@ bool capture_source_metadata(const LibRaw& raw, RawMetadata& metadata,
                          std::find(std::begin(data.idata.make), std::end(data.idata.make), '\0'));
     metadata.model.assign(data.idata.model,
                           std::find(std::begin(data.idata.model), std::end(data.idata.model), '\0'));
+    metadata.timestamp = static_cast<std::int64_t>(data.other.timestamp);
+    metadata.shutter = data.other.shutter;
+    metadata.aperture = data.other.aperture;
+    metadata.iso_speed = data.other.iso_speed;
+    metadata.focal_len = data.other.focal_len;
     metadata.sizes_before_postprocess = {
         sizes.raw_width, sizes.raw_height, sizes.width, sizes.height,
         sizes.iwidth, sizes.iheight, sizes.top_margin, sizes.left_margin,
@@ -221,6 +232,7 @@ bool decode_raw_compatible(const std::filesystem::path& source, const std::array
             error = "RAW open: source path is empty";
             return false;
         }
+        std::lock_guard<std::mutex> lock(libraw_mutex());
         // LibRaw carries substantial metadata; keep it off the Windows stack.
         auto raw = std::make_unique<LibRaw>(LIBRAW_OPTIONS_NO_DATAERR_CALLBACK);
         configure_compatible(raw->imgdata.params);
@@ -336,6 +348,7 @@ bool decode_raw_headroom(const std::filesystem::path& source,
             error = "RAW open: source path is empty";
             return false;
         }
+        std::lock_guard<std::mutex> lock(libraw_mutex());
         auto raw = std::make_unique<HeadroomLibRaw>();
         configure_compatible(raw->imgdata.params);
         // LibRaw's Ignore mode prevents WB multipliers above one, but does not
@@ -402,6 +415,71 @@ bool decode_raw_headroom(const std::filesystem::path& source,
         return false;
     } catch (...) {
         error = "RAW headroom decode: unknown decoder exception";
+        return false;
+    }
+}
+
+bool probe_raw_header_and_thumb(const std::filesystem::path& source,
+                                RawProbe& out, std::string& error) {
+    error.clear();
+    try {
+        if (source.empty()) {
+            error = "RAW probe: source path is empty";
+            return false;
+        }
+        std::lock_guard<std::mutex> lock(libraw_mutex());
+        auto raw = std::make_unique<LibRaw>(LIBRAW_OPTIONS_NO_DATAERR_CALLBACK);
+        const int open_status = raw->open_file(source.c_str());
+        if (!libraw_ok(open_status, "RAW probe open", error)) return false;
+
+        RawProbe probed;
+        const auto& data = raw->imgdata;
+        probed.make.assign(data.idata.make,
+                           std::find(std::begin(data.idata.make), std::end(data.idata.make), '\0'));
+        probed.model.assign(data.idata.model,
+                            std::find(std::begin(data.idata.model), std::end(data.idata.model), '\0'));
+        probed.raw_flip = data.sizes.flip;
+        if (data.sizes.flip == 5 || data.sizes.flip == 6 || data.sizes.flip == 7 || data.sizes.flip == 8) {
+            probed.width = data.sizes.height;
+            probed.height = data.sizes.width;
+        } else {
+            probed.width = data.sizes.width;
+            probed.height = data.sizes.height;
+        }
+        probed.timestamp = static_cast<std::int64_t>(data.other.timestamp);
+        probed.shutter = data.other.shutter;
+        probed.aperture = data.other.aperture;
+        probed.iso_speed = data.other.iso_speed;
+        probed.focal_len = data.other.focal_len;
+
+        if (raw->unpack_thumb() == LIBRAW_SUCCESS) {
+            int err = LIBRAW_SUCCESS;
+            using ThumbPtr = std::unique_ptr<libraw_processed_image_t,
+                                             decltype(&LibRaw::dcraw_clear_mem)>;
+            ThumbPtr thumb(raw->dcraw_make_mem_thumb(&err), &LibRaw::dcraw_clear_mem);
+            if (thumb && err == LIBRAW_SUCCESS && thumb->data_size > 0) {
+                if (thumb->type == LIBRAW_IMAGE_JPEG) {
+                    probed.thumb_is_jpeg = true;
+                    probed.thumb_bytes.assign(thumb->data, thumb->data + thumb->data_size);
+                } else if (thumb->type == LIBRAW_IMAGE_BITMAP && thumb->bits == 8 &&
+                           (thumb->colors == 3 || thumb->colors == 1) &&
+                           thumb->width > 0 && thumb->height > 0 &&
+                           std::uint64_t(thumb->width) * thumb->height * thumb->colors == thumb->data_size) {
+                    probed.thumb_is_jpeg = false;
+                    probed.thumb_width = thumb->width;
+                    probed.thumb_height = thumb->height;
+                    probed.thumb_colors = thumb->colors;
+                    probed.thumb_bytes.assign(thumb->data, thumb->data + thumb->data_size);
+                }
+            }
+        }
+        out = std::move(probed);
+        return true;
+    } catch (const std::exception& exception) {
+        error = std::string("RAW probe: ") + exception.what();
+        return false;
+    } catch (...) {
+        error = "RAW probe: unknown decoder exception";
         return false;
     }
 }

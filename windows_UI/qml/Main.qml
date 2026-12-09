@@ -22,6 +22,7 @@ ApplicationWindow {
     palette.button: Theme.well
     palette.highlight: Theme.accent
     property bool closePending: false
+    property int workspaceMode: (typeof startInDevelop !== "undefined" && startInDevelop) ? 1 : 0
     property bool cropMode: false
     property rect draftCrop: Qt.rect(0, 0, 1, 1)
     property int exportFormat: 0
@@ -30,11 +31,20 @@ ApplicationWindow {
     readonly property bool canEditCrop: preview.hasFrame && !preview.busy && !preview.batchExporting
     readonly property bool canBrowse: preview.ready && !preview.busy && !preview.batchExporting && !cropMode
     // Text controls keep their own undo stack while they own keyboard focus.
-    readonly property bool editingText: activeFocusItem !== null && typeof activeFocusItem.text === "string" && typeof activeFocusItem.undo === "function"
+    readonly property bool editingText: activeFocusItem !== null && (typeof activeFocusItem.text === "string" && typeof activeFocusItem.undo === "function" || activeFocusItem.toString().indexOf("TextField") >= 0)
     onCropModeChanged: updateDialogState()
 
     function updateDialogState() {
-        preview.setDialogOpen(cropMode || openDialog.visible || saveDialog.visible || batchDialog.visible || exportPopup.visible)
+        preview.setDialogOpen(cropMode || openDialog.visible || importFolderDialog.visible || saveDialog.visible || batchDialog.visible || exportPopup.visible)
+    }
+    function rateFocused(rating) {
+        if (preview.selectedCount > 0) preview.setSelectedRating(rating)
+        else if (preview.activeIndex >= 0) preview.setPhotoRating(preview.activeIndex, rating)
+    }
+    function openPhotoInDevelop(index) {
+        window.cropMode = false
+        window.workspaceMode = 1
+        preview.selectImage(index)
     }
     function startCrop() {
         if (!canEditCrop) return
@@ -57,7 +67,7 @@ ApplicationWindow {
                 rows.push({ "name": preview.films[i].name, "catalogIndex": i })
         return rows
     }
-    function openExport() { if (preview.hasFrame && !preview.busy && !cropMode) exportPopup.open() }
+    function openExport() { if ((preview.hasFrame || (window.workspaceMode === 0 && preview.selectedCount > 0)) && !preview.busy && !cropMode) exportPopup.open() }
     function showExportOptions() { openExport() }
     function formatFilter() {
         if (exportFormat === 3) return ["JPEG 图像 (*.jpg *.jpeg *.JPG *.JPEG)"]
@@ -71,7 +81,7 @@ ApplicationWindow {
     Connections {
         target: preview
         function onStateChanged() { if (window.closePending && !preview.busy) window.close() }
-        function onSourceOpened() { window.cropMode = false; canvas.resetView(true) }
+        function onSourceOpened() { window.cropMode = false; window.workspaceMode = 1; canvas.resetView(true) }
     }
     FileDialog {
         id: openDialog
@@ -80,6 +90,13 @@ ApplicationWindow {
         nameFilters: ["相机 RAW (*.arw *.ARW *.nef *.NEF *.nrw *.NRW *.dng *.DNG *.cr2 *.CR2 *.cr3 *.CR3 *.raf *.RAF *.rw2 *.RW2 *.orf *.ORF *.pef *.PEF *.srw *.SRW)", "所有文件 (*)"]
         onVisibleChanged: window.updateDialogState()
         onAccepted: preview.openFiles(selectedFiles)
+    }
+    FolderDialog {
+        id: importFolderDialog
+        title: "选择要导入图库的文件夹（递归扫描 RAW）"
+        currentFolder: preview.sourceFolder
+        onVisibleChanged: window.updateDialogState()
+        onAccepted: preview.importFolder(selectedFolder, true)
     }
     FileDialog {
         id: saveDialog
@@ -99,7 +116,15 @@ ApplicationWindow {
         onAccepted: preview.exportBatch(selectedFolder, window.exportFormat, window.exportQuality, window.exportLongEdge)
     }
     Shortcut { sequences: [StandardKey.Open]; enabled: window.canBrowse; onActivated: openDialog.open() }
-    Shortcut { sequence: "Ctrl+E"; enabled: preview.hasFrame && !preview.busy && !window.cropMode; onActivated: window.openExport() }
+    Shortcut { sequence: "Ctrl+Shift+O"; enabled: window.canBrowse; onActivated: importFolderDialog.open() }
+    Shortcut { sequence: "G"; enabled: !window.cropMode && !window.editingText; onActivated: window.workspaceMode = (window.workspaceMode === 0 ? 1 : 0) }
+    Shortcut { sequence: "0"; enabled: !window.cropMode && !window.editingText && (preview.selectedCount > 0 || preview.activeIndex >= 0); onActivated: window.rateFocused(0) }
+    Shortcut { sequence: "1"; enabled: !window.cropMode && !window.editingText && (preview.selectedCount > 0 || preview.activeIndex >= 0); onActivated: window.rateFocused(1) }
+    Shortcut { sequence: "2"; enabled: !window.cropMode && !window.editingText && (preview.selectedCount > 0 || preview.activeIndex >= 0); onActivated: window.rateFocused(2) }
+    Shortcut { sequence: "3"; enabled: !window.cropMode && !window.editingText && (preview.selectedCount > 0 || preview.activeIndex >= 0); onActivated: window.rateFocused(3) }
+    Shortcut { sequence: "4"; enabled: !window.cropMode && !window.editingText && (preview.selectedCount > 0 || preview.activeIndex >= 0); onActivated: window.rateFocused(4) }
+    Shortcut { sequence: "5"; enabled: !window.cropMode && !window.editingText && (preview.selectedCount > 0 || preview.activeIndex >= 0); onActivated: window.rateFocused(5) }
+    Shortcut { sequence: "Ctrl+E"; enabled: (preview.hasFrame || (window.workspaceMode === 0 && preview.selectedCount > 0)) && !preview.busy && !window.cropMode; onActivated: window.openExport() }
     Shortcut { sequence: "Ctrl+0"; enabled: preview.hasFrame; onActivated: canvas.resetView(true) }
     Shortcut { sequence: "Ctrl+1"; enabled: preview.hasFrame && !window.cropMode; onActivated: canvas.resetView(false) }
     Shortcut { sequence: "Ctrl+Z"; enabled: preview.settingsEditable && preview.canUndo && !window.cropMode && !window.editingText; onActivated: preview.undo() }
@@ -194,8 +219,67 @@ ApplicationWindow {
         }
     }
 
-    RowLayout {
+    ColumnLayout {
         anchors.fill: parent; spacing: 1
+
+        // Global workspace bar (Library | Develop switch + folder import)
+        Rectangle {
+            Layout.fillWidth: true; implicitHeight: 34; color: Theme.wellDark
+            RowLayout {
+                anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12; spacing: 8
+                Text { text: "SpektraLab"; color: Theme.text; font.pixelSize: 13; font.bold: true }
+                Rectangle {
+                    implicitWidth: 118; implicitHeight: 24; radius: 4; color: Theme.card; border.color: "#444440"; border.width: 1
+                    RowLayout {
+                        anchors.fill: parent; anchors.margins: 2; spacing: 2
+                        Rectangle {
+                            Layout.fillWidth: true; Layout.fillHeight: true; radius: 3
+                            color: window.workspaceMode === 0 ? Theme.selection : "transparent"
+                            Text { anchors.centerIn: parent; text: "图库"; color: window.workspaceMode === 0 ? Theme.selectionText : Theme.text; font.pixelSize: 11; font.bold: window.workspaceMode === 0 }
+                            MouseArea { anchors.fill: parent; enabled: !window.cropMode; onClicked: window.workspaceMode = 0 }
+                        }
+                        Rectangle {
+                            Layout.fillWidth: true; Layout.fillHeight: true; radius: 3
+                            color: window.workspaceMode === 1 ? Theme.selection : "transparent"
+                            Text { anchors.centerIn: parent; text: "冲印"; color: window.workspaceMode === 1 ? Theme.selectionText : Theme.text; font.pixelSize: 11; font.bold: window.workspaceMode === 1 }
+                            MouseArea { anchors.fill: parent; enabled: !window.cropMode; onClicked: window.workspaceMode = 1 }
+                        }
+                    }
+                }
+                ActionButton { text: "导入文件夹…"; implicitHeight: 24; font.pixelSize: 11; enabled: window.canBrowse; onClicked: importFolderDialog.open() }
+                ActionButton { text: "导入 RAW…"; implicitHeight: 24; font.pixelSize: 11; enabled: window.canBrowse; onClicked: openDialog.open() }
+                Item { Layout.fillWidth: true }
+                Text {
+                    visible: preview.probeStatus.length > 0
+                    text: preview.probeStatus
+                    color: Theme.accent; font.pixelSize: 10
+                }
+                Text {
+                    visible: preview.hasFrame && preview.probeStatus.length === 0
+                    text: preview.fileName
+                    color: Theme.muted; font.pixelSize: 10
+                }
+                Text {
+                    text: "G 切换视图"
+                    color: Theme.muted; font.pixelSize: 10
+                }
+            }
+        }
+
+        StackLayout {
+            Layout.fillWidth: true; Layout.fillHeight: true
+            currentIndex: window.workspaceMode
+
+            LibraryView {
+                id: libraryView
+                onOpenInDevelop: function(idx) { window.openPhotoInDevelop(idx) }
+                onImportFolderRequested: importFolderDialog.open()
+                onImportFilesRequested: openDialog.open()
+                onBatchExportRequested: window.openExport()
+            }
+
+            RowLayout {
+                spacing: 1
         Rectangle {
             Layout.preferredWidth: Theme.leftWidth; Layout.fillHeight: true; color: Theme.card
             ColumnLayout {
@@ -435,8 +519,25 @@ ApplicationWindow {
                                 required property int index
                                 width: 132; height: filmstrip.height - 3
                                 color: Theme.wellDark; border.color: modelData.active ? Theme.accent : Theme.line; border.width: modelData.active ? 2 : 0
-                                Text { anchors.centerIn: parent; anchors.verticalCenterOffset: -8; text: modelData.error ? "无法读取" : "点击预览"; color: modelData.error ? "#ffb39f" : Theme.muted; font.pixelSize: 10 }
+                                Text {
+                                    anchors.centerIn: parent; anchors.verticalCenterOffset: -8
+                                    visible: stripThumb.status !== Image.Ready && !modelData.thumbnail
+                                    text: modelData.error ? "无法读取" : "点击预览"
+                                    color: modelData.error ? "#ffb39f" : Theme.muted; font.pixelSize: 10
+                                }
+                                Image {
+                                    id: stripThumb
+                                    anchors.fill: parent; anchors.margins: 5; anchors.bottomMargin: 22
+                                    source: modelData.thumbKey ? ("image://thumb/" + modelData.thumbKey + "?rev=" + modelData.thumbRev) : ""
+                                    fillMode: Image.PreserveAspectFit; asynchronous: true; cache: false
+                                }
                                 FrameCanvas { anchors.fill: parent; anchors.margins: 5; anchors.bottomMargin: 22; image: modelData.thumbnail; enabled: false }
+                                Text {
+                                    anchors.left: parent.left; anchors.top: parent.top; anchors.margins: 4
+                                    visible: modelData.rating > 0
+                                    text: "★".repeat(modelData.rating)
+                                    color: Theme.accent; font.pixelSize: 9
+                                }
                                 Text { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 6; text: modelData.name; color: Theme.text; font.pixelSize: 10; elide: Text.ElideMiddle }
                                 MouseArea {
                                     anchors.fill: parent; enabled: window.canBrowse; hoverEnabled: true
@@ -485,6 +586,190 @@ ApplicationWindow {
                             Effect { label: "眩光"; activeKey: "glareActive"; amountKey: "glareAmount"; maximum: 30 }
                         }
                         Section {
+                            title: "日期后背 · Quartz Date"
+                            RowLayout {
+                                Layout.fillWidth: true
+                                CheckBox {
+                                    objectName: "dateBackActiveCheck"
+                                    text: "打印日期时间戳"; font.pixelSize: 11
+                                    palette.windowText: Theme.text
+                                    checked: preview.dateBack.active === true
+                                    enabled: preview.settingsEditable
+                                    onToggled: preview.setDateBackField("active", checked)
+                                }
+                                Item { Layout.fillWidth: true }
+                                Rectangle {
+                                    visible: (preview.dateBack.previewText || "").length > 0
+                                    implicitWidth: Math.min(130, previewStampText.implicitWidth + 12); implicitHeight: 20; radius: 3
+                                    color: Theme.wellDark; border.color: "#554422"; border.width: 1
+                                    Text {
+                                        id: previewStampText
+                                        anchors.centerIn: parent
+                                        text: preview.dateBack.previewText || ""
+                                        color: "#ff9b26"; font.pixelSize: 10; font.family: "monospace"; font.bold: true
+                                    }
+                                }
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true; spacing: 6
+                                enabled: preview.settingsEditable && preview.dateBack.active === true
+                                ActionButton {
+                                    Layout.fillWidth: true; implicitHeight: 24; font.pixelSize: 10
+                                    text: "照片元数据 (EXIF)"
+                                    accented: preview.dateBack.source !== "manual"
+                                    onClicked: preview.setDateBackField("source", "metadata")
+                                }
+                                ActionButton {
+                                    Layout.fillWidth: true; implicitHeight: 24; font.pixelSize: 10
+                                    text: "手动输入"
+                                    accented: preview.dateBack.source === "manual"
+                                    onClicked: preview.setDateBackField("source", "manual")
+                                }
+                            }
+                            Note {
+                                visible: preview.dateBack.active === true && preview.dateBack.source !== "manual"
+                                text: (preview.dateBack.metadataDateText || "").length > 0
+                                    ? ("EXIF 拍摄时间：" + preview.dateBack.metadataDateText)
+                                    : "当前照片未包含 EXIF 拍摄时间，已回退到手动日期或系统日期。"
+                                color: (preview.dateBack.metadataDateText || "").length > 0 ? Theme.muted : Theme.accent
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 6
+                                visible: preview.dateBack.active === true && preview.dateBack.source === "manual"
+                                enabled: preview.settingsEditable
+                                RowLayout {
+                                    Layout.fillWidth: true; spacing: 6
+                                    Text { text: "日期"; color: Theme.muted; font.pixelSize: 10; Layout.preferredWidth: 32 }
+                                    TextField {
+                                        id: dateBackManualDateField
+                                        objectName: "dateBackManualDateField"
+                                        Layout.fillWidth: true; implicitHeight: 26
+                                        placeholderText: "YYYY-MM-DD"
+                                        color: Theme.text; font.pixelSize: 11; font.family: "monospace"
+                                        text: preview.dateBack.manualDate || ""
+                                        onEditingFinished: preview.setDateBackField("manualDate", text)
+                                        background: Rectangle { color: Theme.wellDark; radius: 3; border.color: dateBackManualDateField.activeFocus ? Theme.accent : Theme.line; border.width: 1 }
+                                    }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true; spacing: 6
+                                    Text { text: "时间"; color: Theme.muted; font.pixelSize: 10; Layout.preferredWidth: 32 }
+                                    TextField {
+                                        id: dateBackManualTimeField
+                                        objectName: "dateBackManualTimeField"
+                                        Layout.fillWidth: true; implicitHeight: 26
+                                        placeholderText: "HH:MM"
+                                        color: Theme.text; font.pixelSize: 11; font.family: "monospace"
+                                        text: preview.dateBack.manualTime || ""
+                                        onEditingFinished: preview.setDateBackField("manualTime", text)
+                                        background: Rectangle { color: Theme.wellDark; radius: 3; border.color: dateBackManualTimeField.activeFocus ? Theme.accent : Theme.line; border.width: 1 }
+                                    }
+                                    ActionButton {
+                                        text: "同步"; implicitHeight: 26; font.pixelSize: 10
+                                        onClicked: {
+                                            preview.setDateBackField("manualDate", dateBackManualDateField.text)
+                                            preview.setDateBackField("manualTime", dateBackManualTimeField.text)
+                                        }
+                                    }
+                                }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 6
+                                visible: preview.dateBack.active === true
+                                enabled: preview.settingsEditable
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Text { text: "格式"; color: Theme.text; font.pixelSize: 11; Layout.preferredWidth: 42 }
+                                    ComboBox {
+                                        Layout.fillWidth: true; implicitHeight: 26
+                                        model: [
+                                            "Nikon 年月日 ('97 4 12)",
+                                            "点分年月 (97.4.12)",
+                                            "美式月日年 (4 12 '97)",
+                                            "欧式日月年 (12 4 '97)",
+                                            "Nikon 日时分 (12 16:40)",
+                                            "ISO 年月日时分 (2026-04-12 16:40)",
+                                            "自定义文字"
+                                        ]
+                                        readonly property var keys: ["nikon_ymd", "nikon_dot", "us_mdy", "eu_dmy", "nikon_dhm", "ymd_hm", "custom"]
+                                        currentIndex: Math.max(0, keys.indexOf(preview.dateBack.format || "nikon_ymd"))
+                                        onActivated: preview.setDateBackField("format", keys[currentIndex])
+                                    }
+                                }
+                                TextField {
+                                    id: dateBackCustomTextField
+                                    objectName: "dateBackCustomTextField"
+                                    Layout.fillWidth: true; implicitHeight: 26
+                                    visible: preview.dateBack.format === "custom"
+                                    placeholderText: "支持 0-9 A-Z : . - ' / 空格"
+                                    color: Theme.text; font.pixelSize: 11; font.family: "monospace"
+                                    text: preview.dateBack.customText || ""
+                                    onEditingFinished: preview.setDateBackField("customText", text)
+                                    background: Rectangle { color: Theme.wellDark; radius: 3; border.color: dateBackCustomTextField.activeFocus ? Theme.accent : Theme.line; border.width: 1 }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true; spacing: 6
+                                    Text { text: "字形"; color: Theme.text; font.pixelSize: 11; Layout.preferredWidth: 42 }
+                                    ActionButton {
+                                        Layout.fillWidth: true; implicitHeight: 24; font.pixelSize: 10
+                                        text: "石英 LCD"
+                                        accented: preview.dateBack.style !== "dots"
+                                        onClicked: preview.setDateBackField("style", "lcd")
+                                    }
+                                    ActionButton {
+                                        Layout.fillWidth: true; implicitHeight: 24; font.pixelSize: 10
+                                        text: "5×7 点阵"
+                                        accented: preview.dateBack.style === "dots"
+                                        onClicked: preview.setDateBackField("style", "dots")
+                                    }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true; spacing: 4
+                                    Text { text: "位置"; color: Theme.text; font.pixelSize: 11; Layout.preferredWidth: 42 }
+                                    Repeater {
+                                        model: [
+                                            { label: "右下", key: "br" },
+                                            { label: "左下", key: "bl" },
+                                            { label: "右上", key: "tr" },
+                                            { label: "左上", key: "tl" }
+                                        ]
+                                        delegate: ActionButton {
+                                            required property var modelData
+                                            Layout.fillWidth: true; implicitHeight: 24; font.pixelSize: 10
+                                            text: modelData.label
+                                            accented: (preview.dateBack.corner || "br") === modelData.key
+                                            onClicked: preview.setDateBackField("corner", modelData.key)
+                                        }
+                                    }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Text { text: "字号"; color: Theme.text; font.pixelSize: 11 }
+                                    Item { Layout.fillWidth: true }
+                                    Text { text: Number(preview.dateBack.size === undefined ? 1.0 : preview.dateBack.size).toFixed(2) + "×"; color: Theme.muted; font.pixelSize: 10 }
+                                }
+                                Slider {
+                                    Layout.fillWidth: true; implicitHeight: 24
+                                    from: 0.4; to: 3.0; stepSize: 0.05
+                                    value: Number(preview.dateBack.size === undefined ? 1.0 : preview.dateBack.size)
+                                    onMoved: preview.setDateBackField("size", value)
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Text { text: "曝光与辉光"; color: Theme.text; font.pixelSize: 11 }
+                                    Item { Layout.fillWidth: true }
+                                    Text { text: (Number(preview.dateBack.exposureEv === undefined ? 5.5 : preview.dateBack.exposureEv) >= 0 ? "+" : "") + Number(preview.dateBack.exposureEv === undefined ? 5.5 : preview.dateBack.exposureEv).toFixed(1) + " EV"; color: Theme.muted; font.pixelSize: 10 }
+                                }
+                                Slider {
+                                    Layout.fillWidth: true; implicitHeight: 24
+                                    from: -2.0; to: 8.0; stepSize: 0.2
+                                    value: Number(preview.dateBack.exposureEv === undefined ? 5.5 : preview.dateBack.exposureEv)
+                                    onMoved: preview.setDateBackField("exposureEv", value)
+                                }
+                                Note { text: "模拟 Nikon MF-20/24/28 石英数据后背：在胶片层橙红曝光并自然穿透光晕。" }
+                            }
+                        }
+                        Section {
                             title: "RAW 解码"
                             ComboBox { id: decode; Layout.fillWidth: true; model: ["兼容模式（默认）", "高光扩展（实验）"]; currentIndex: preview.decodeMode; enabled: preview.settingsEditable; onActivated: preview.decodeMode = currentIndex }
                             Note { text: preview.decodeMode ? "保留去马赛克后的部分高光及负值；仍使用整数去马赛克。" : "与已验证的原生 RAW 流程保持一致。" }
@@ -507,6 +792,8 @@ ApplicationWindow {
                         }
                     }
                 }
+            }
+        }
             }
         }
     }

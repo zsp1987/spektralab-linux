@@ -31,6 +31,14 @@ struct RenderSettings {
     double glare_amount = 1.0;
     double y_filter_shift = 0.0;
     double m_filter_shift = 0.0;
+    bool date_imprint_active = false;
+    std::string date_imprint_text;
+    std::string date_imprint_style = "lcd";
+    std::string date_imprint_corner = "br";
+    double date_imprint_size = 1.0;
+    double date_imprint_ev = 5.5;
+    double date_imprint_inset_x = 3.0;
+    double date_imprint_inset_y = 2.4;
 
     bool operator==(const RenderSettings&) const = default;
 };

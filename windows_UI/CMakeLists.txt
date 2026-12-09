@@ -24,13 +24,16 @@ qt_add_executable(SpektraLabQt WIN32
     src/main.cpp src/PreviewController.hpp src/PreviewController.cpp
     src/FrameOutput.hpp src/FrameOutput.cpp
     src/EditStore.hpp src/EditStore.cpp
+    src/LibraryStore.hpp src/LibraryStore.cpp
+    src/ThumbnailCache.hpp src/ThumbnailCache.cpp
+    src/ThumbnailProvider.hpp src/ThumbnailProvider.cpp
     src/FrameCanvas.hpp src/FrameCanvas.cpp)
 target_compile_features(SpektraLabQt PRIVATE cxx_std_20)
 target_link_libraries(SpektraLabQt PRIVATE
     spk_desktop_host Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2)
 set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(SpektraLabQt URI SpektraLab VERSION 1.0
-    QML_FILES qml/Main.qml qml/Theme.qml qml/Section.qml qml/ActionButton.qml
+    QML_FILES qml/Main.qml qml/LibraryView.qml qml/Theme.qml qml/Section.qml qml/ActionButton.qml
     NO_CACHEGEN)
 qt_add_resources(SpektraLabQt "app_icons"
     PREFIX "/icons"
@@ -62,7 +65,8 @@ if(BUILD_TESTING)
     add_test(NAME spk_qt_frame_output COMMAND spk_qt_frame_output_test "$<TARGET_FILE_DIR:SpektraLabQt>/resources")
 
     qt_add_executable(spk_qt_library_workflow_test tests/library_workflow.cpp
-        src/PreviewController.hpp src/PreviewController.cpp src/FrameOutput.cpp src/EditStore.cpp)
+        src/PreviewController.hpp src/PreviewController.cpp src/FrameOutput.cpp src/EditStore.cpp
+        src/LibraryStore.cpp src/ThumbnailCache.cpp)
     target_include_directories(spk_qt_library_workflow_test PRIVATE src)
     target_compile_features(spk_qt_library_workflow_test PRIVATE cxx_std_20)
     target_link_libraries(spk_qt_library_workflow_test PRIVATE spk_desktop_host Qt6::Core Qt6::Gui)
@@ -71,6 +75,12 @@ if(BUILD_TESTING)
     target_compile_features(spk_qt_edit_store_test PRIVATE cxx_std_20)
     target_link_libraries(spk_qt_edit_store_test PRIVATE spk_desktop_host Qt6::Core Qt6::Gui)
     add_test(NAME spk_qt_edit_store COMMAND spk_qt_edit_store_test)
+    qt_add_executable(spk_qt_library_store_test tests/library_store.cpp
+        src/LibraryStore.cpp src/EditStore.cpp)
+    target_include_directories(spk_qt_library_store_test PRIVATE src)
+    target_compile_features(spk_qt_library_store_test PRIVATE cxx_std_20)
+    target_link_libraries(spk_qt_library_store_test PRIVATE spk_desktop_host Qt6::Core Qt6::Gui)
+    add_test(NAME spk_qt_library_store COMMAND spk_qt_library_store_test "$<TARGET_FILE_DIR:SpektraLabQt>/resources")
     if(WIN32)
         # Specify each test's DLL search path: CTest on this Windows host can
         # restore the pre-launch PATH between tests. Ambient PATH alone makes
@@ -84,7 +94,8 @@ if(BUILD_TESTING)
             ENVIRONMENT_MODIFICATION "${qt_test_runtime_path}")
     endif()
     qt_add_executable(spk_qt_editing_workflow_test tests/editing_workflow.cpp
-        src/PreviewController.hpp src/PreviewController.cpp src/FrameOutput.cpp src/EditStore.cpp)
+        src/PreviewController.hpp src/PreviewController.cpp src/FrameOutput.cpp src/EditStore.cpp
+        src/LibraryStore.cpp src/ThumbnailCache.cpp)
     target_include_directories(spk_qt_editing_workflow_test PRIVATE src)
     target_compile_features(spk_qt_editing_workflow_test PRIVATE cxx_std_20)
     target_link_libraries(spk_qt_editing_workflow_test PRIVATE spk_desktop_host Qt6::Core Qt6::Gui)

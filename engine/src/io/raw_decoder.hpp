@@ -28,6 +28,8 @@ struct RawMetadata {
     std::string libraw_version;
     std::uint32_t libraw_capabilities = 0;
     std::string make, model, decoder_name;
+    std::int64_t timestamp = 0;
+    float shutter = 0.0f, aperture = 0.0f, iso_speed = 0.0f, focal_len = 0.0f;
     RawSourceSizes sizes_before_postprocess;
     int raw_flip = 0;
     std::array<float, 4> camera_whitebalance{};
@@ -55,6 +57,22 @@ struct RawMetadata {
     double white_balance_exposure_restore = 1.0;
     std::array<float, 12> camera_to_output{};
 };
+
+struct RawProbe {
+    std::string make, model;
+    std::uint32_t width = 0, height = 0;
+    int raw_flip = 0;
+    std::int64_t timestamp = 0;
+    float shutter = 0.0f, aperture = 0.0f, iso_speed = 0.0f, focal_len = 0.0f;
+    std::vector<std::uint8_t> thumb_bytes;
+    bool thumb_is_jpeg = false;
+    std::uint32_t thumb_width = 0, thumb_height = 0, thumb_colors = 0;
+};
+
+// Fast header + embedded JPEG/bitmap thumbnail probe for library indexing without
+// unpacking or demosaicing full sensor data. Missing thumbnails succeed with empty bytes.
+bool probe_raw_header_and_thumb(const std::filesystem::path& source,
+                                RawProbe& out, std::string& error);
 
 struct DecodedRaw {
     std::uint32_t width = 0, height = 0;

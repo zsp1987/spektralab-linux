@@ -99,6 +99,15 @@ bool validate_settings(const RenderSettings& settings, const Catalog& catalog) {
     range(settings.glare_amount, 0.0, 30.0, "Glare amount");
     range(settings.y_filter_shift, -1.0, 1.0, "Yellow filter shift");
     range(settings.m_filter_shift, -1.0, 1.0, "Magenta filter shift");
+    require(settings.date_imprint_style == "lcd" || settings.date_imprint_style == "dots",
+            "Unknown date imprint style: " + settings.date_imprint_style);
+    require(settings.date_imprint_corner == "br" || settings.date_imprint_corner == "bl" ||
+            settings.date_imprint_corner == "tr" || settings.date_imprint_corner == "tl",
+            "Unknown date imprint corner: " + settings.date_imprint_corner);
+    range(settings.date_imprint_size, 0.4, 3.0, "Date imprint size");
+    range(settings.date_imprint_ev, -2.0, 8.0, "Date imprint exposure (EV)");
+    range(settings.date_imprint_inset_x, 0.0, 30.0, "Date imprint X inset");
+    range(settings.date_imprint_inset_y, 0.0, 30.0, "Date imprint Y inset");
     return film->is_positive;
 }
 
@@ -129,6 +138,16 @@ Json opening_params(const RenderSettings& settings, bool scan_film) {
     params.set("glare_amount", Json(settings.glare_amount));
     params.set("y_filter_shift", Json(settings.y_filter_shift));
     params.set("m_filter_shift", Json(settings.m_filter_shift));
+    if (settings.date_imprint_active) {
+        params.set("date_imprint_active", Json(true));
+        params.set("date_imprint_text", Json(settings.date_imprint_text));
+        params.set("date_imprint_style", Json(settings.date_imprint_style));
+        params.set("date_imprint_corner", Json(settings.date_imprint_corner));
+        params.set("date_imprint_size", Json(settings.date_imprint_size));
+        params.set("date_imprint_ev", Json(settings.date_imprint_ev));
+        params.set("date_imprint_inset_x", Json(settings.date_imprint_inset_x));
+        params.set("date_imprint_inset_y", Json(settings.date_imprint_inset_y));
+    }
     return params;
 }
 
@@ -157,6 +176,23 @@ Json changed_params(const RenderSettings& before, const RenderSettings& after, b
     if (before.glare_amount != after.glare_amount) delta.set("glare_amount", Json(after.glare_amount));
     if (before.y_filter_shift != after.y_filter_shift) delta.set("y_filter_shift", Json(after.y_filter_shift));
     if (before.m_filter_shift != after.m_filter_shift) delta.set("m_filter_shift", Json(after.m_filter_shift));
+    const bool activated_date = !before.date_imprint_active && after.date_imprint_active;
+    if (before.date_imprint_active != after.date_imprint_active)
+        delta.set("date_imprint_active", Json(after.date_imprint_active));
+    if (activated_date || before.date_imprint_text != after.date_imprint_text)
+        delta.set("date_imprint_text", Json(after.date_imprint_text));
+    if (activated_date || before.date_imprint_style != after.date_imprint_style)
+        delta.set("date_imprint_style", Json(after.date_imprint_style));
+    if (activated_date || before.date_imprint_corner != after.date_imprint_corner)
+        delta.set("date_imprint_corner", Json(after.date_imprint_corner));
+    if (activated_date || before.date_imprint_size != after.date_imprint_size)
+        delta.set("date_imprint_size", Json(after.date_imprint_size));
+    if (activated_date || before.date_imprint_ev != after.date_imprint_ev)
+        delta.set("date_imprint_ev", Json(after.date_imprint_ev));
+    if (activated_date || before.date_imprint_inset_x != after.date_imprint_inset_x)
+        delta.set("date_imprint_inset_x", Json(after.date_imprint_inset_x));
+    if (activated_date || before.date_imprint_inset_y != after.date_imprint_inset_y)
+        delta.set("date_imprint_inset_y", Json(after.date_imprint_inset_y));
     return delta;
 }
 

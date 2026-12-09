@@ -4,18 +4,42 @@
 #include <QHash>
 #include <QString>
 #include <QUrl>
+#include <cstdint>
 #include <optional>
 
 // Per-photo edits belong to the application's own directory, never beside a
 // RAW. The directory is mandatory so test callers cannot reach the real store.
 namespace spk::desktop::editing {
 
+struct DateBackConfig {
+    bool active = false;
+    QString source = QStringLiteral("metadata"); // "metadata" | "manual"
+    QString format = QStringLiteral("nikon_ymd"); // nikon_ymd, nikon_dot, us_mdy, eu_dmy, nikon_dhm, ymd_hm, custom
+    QString manualDate; // YYYY-MM-DD
+    QString manualTime; // HH:MM
+    QString customText;
+    QString style = QStringLiteral("lcd"); // "lcd" | "dots"
+    QString corner = QStringLiteral("br"); // "br" | "bl" | "tr" | "tl"
+    double size = 1.0;
+    double exposureEv = 5.5;
+    double insetX = 3.0;
+    double insetY = 2.4;
+    bool operator==(const DateBackConfig&) const = default;
+};
+
 struct State {
     RenderSettings settings;
     DecodeMode mode = DecodeMode::compatible16;
     output::Geometry geometry;
+    DateBackConfig dateBack;
     bool operator==(const State&) const = default;
 };
+
+QString formatCaptureDateTime(std::int64_t captureTimestamp, qint64 fallbackMtimeMs = 0);
+QString formatDateBackText(const DateBackConfig& cfg, std::int64_t captureTimestamp,
+                           qint64 fallbackMtimeMs = 0);
+void applyDateBackToSettings(spk::desktop::RenderSettings& s, const DateBackConfig& cfg,
+                             std::int64_t captureTimestamp, qint64 fallbackMtimeMs = 0);
 
 struct LoadResult {
     std::optional<State> state;
