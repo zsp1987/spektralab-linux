@@ -60,9 +60,9 @@ ApplicationWindow {
     function openExport() { if (preview.hasFrame && !preview.busy && !cropMode) exportPopup.open() }
     function showExportOptions() { openExport() }
     function formatFilter() {
-        if (exportFormat === 3) return ["JPEG 图像 (*.jpg *.jpeg)"]
-        if (exportFormat === 1 || exportFormat === 2) return ["PNG 图像 (*.png)"]
-        return ["16 位 TIFF (*.tif *.tiff)"]
+        if (exportFormat === 3) return ["JPEG 图像 (*.jpg *.jpeg *.JPG *.JPEG)"]
+        if (exportFormat === 1 || exportFormat === 2) return ["PNG 图像 (*.png *.PNG)"]
+        return ["16 位 TIFF (*.tif *.tiff *.TIF *.TIFF)"]
     }
     onClosing: function(event) {
         if (preview.batchExporting) preview.cancelExport()
@@ -77,7 +77,7 @@ ApplicationWindow {
         id: openDialog
         title: "导入一张或多张 RAW 照片"
         fileMode: FileDialog.OpenFiles
-        nameFilters: ["相机 RAW (*.arw *.nef *.nrw *.dng *.cr2 *.cr3 *.raf *.rw2 *.orf *.pef *.srw)", "所有文件 (*)"]
+        nameFilters: ["相机 RAW (*.arw *.ARW *.nef *.NEF *.nrw *.NRW *.dng *.DNG *.cr2 *.CR2 *.cr3 *.CR3 *.raf *.RAF *.rw2 *.RW2 *.orf *.ORF *.pef *.PEF *.srw *.SRW)", "所有文件 (*)"]
         onVisibleChanged: window.updateDialogState()
         onAccepted: preview.openFiles(selectedFiles)
     }
