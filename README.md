@@ -4,7 +4,7 @@ An **unofficial** Linux Qt 6 / Vulkan desktop port of [SpektraLab](https://githu
 
 Open a camera RAW file, pick a film stock and photographic paper, and render a physically traced print—through 81 wavelengths, film dye layers, paper curves, grain, halation, glare, DIR couplers, and enlarger filtration—natively on Linux using the C++20/Vulkan engine and a Qt Quick (`SpektraLabQt`) interface.
 
-![SpektraLab 2's Develop page (upstream macOS reference): Kodak Portra 400 printed on Kodak Portra Endura](screenshots/Screenshot_v2.png)
+![SpektraLab Linux (Qt 6 / Vulkan): a Sony ILCE-7M3 ARW rendered on Kodak Kodachrome 64](screenshots/linux_qt.jpg)
 
 | RAW decode ⟷ film and paper (upstream) | grain at 1:1 (upstream) |
 |---|---|
