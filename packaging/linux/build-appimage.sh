@@ -104,6 +104,18 @@ export LINUXDEPLOY_EXCLUDED_LIBRARIES="${LINUXDEPLOY_EXCLUDED_LIBRARIES:-kimg_*.
 
 qt_plugins_dir="$("$qmake_bin" -query QT_INSTALL_PLUGINS)"
 
+extra_deploy_args=()
+if [[ -d "$qt_plugins_dir/wayland-graphics-integration-client" ]]; then
+  shopt -s nullglob
+  wgic_plugins=("$qt_plugins_dir/wayland-graphics-integration-client/"*.so)
+  shopt -u nullglob
+  if [[ ${#wgic_plugins[@]} -gt 0 ]]; then
+    mkdir -p "$appdir/usr/plugins/wayland-graphics-integration-client"
+    cp -a "${wgic_plugins[@]}" "$appdir/usr/plugins/wayland-graphics-integration-client/"
+    extra_deploy_args+=(--deploy-deps-only "$appdir/usr/plugins/wayland-graphics-integration-client")
+  fi
+fi
+
 if [[ -z "${EXTRA_PLATFORM_PLUGINS:-}" ]]; then
   extra_platform_plugins=""
   for plugin in libqoffscreen.so libqwayland.so libqwayland-generic.so libqwayland-egl.so; do
@@ -144,8 +156,14 @@ export LDAI_OUTPUT="$output_appimage"
   --appdir "$appdir" \
   --desktop-file "$appdir/usr/share/applications/spektralab-linux.desktop" \
   --icon-file "$appdir/usr/share/icons/hicolor/512x512/apps/spektralab-linux.png" \
+  "${extra_deploy_args[@]}" \
   --plugin qt \
   --output appimage
+
+if [[ ! -f "$appdir/usr/plugins/wayland-graphics-integration-client/libqt-plugin-wayland-egl.so" ]]; then
+  echo "error: libqt-plugin-wayland-egl.so missing from $appdir/usr/plugins/wayland-graphics-integration-client" >&2
+  exit 1
+fi
 
 (cd "$out_dir" && sha256sum "$(basename "$output_appimage")" > "$(basename "$output_appimage").sha256")
 echo "AppImage built: $output_appimage"
