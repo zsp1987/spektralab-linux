@@ -82,7 +82,7 @@ APPIMAGE_EXTRACT_AND_RUN=1 ./build/appimage/SpektraLab-Linux-*-x86_64.AppImage
 2. Builds `SpektraLabQt` and runs CTest (`./build-linux-qt.sh --test`).
 3. Validates `packaging/linux/spektralab-linux.desktop` and packages the `x86_64` AppImage.
 4. Runs CLI (`--help`) and offscreen QML startup smoke tests against the AppImage.
-5. Uploads `spektralab-linux-qt-x86_64-appimage` (`.AppImage` + `.sha256`) as a workflow artifact, and publishes them to a GitHub Release on `v*` tags.
+5. Uploads `spektralab-linux-qt-x86_64-appimage` (`.AppImage` + `.sha256`) as a workflow artifact, and automatically publishes a GitHub Release with those assets on successful `main` and `v*` tag builds (PRs upload artifacts only).
 
 ## Repository Layout
 
