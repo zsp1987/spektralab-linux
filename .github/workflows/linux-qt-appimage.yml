@@ -65,7 +65,8 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" != "tag" ]]; then
             ver="${GITHUB_SHA::8}"
           fi
-          ./packaging/linux/build-appimage.sh --qmake "$Qt6_DIR/bin/qmake" --version "$ver"
+          qmake_bin="$(command -v qmake6 || command -v qmake || echo "$Qt6_DIR/bin/qmake")"
+          ./packaging/linux/build-appimage.sh --qmake "$qmake_bin" --version "$ver"
 
       - name: Smoke-test produced AppImage
         env:
